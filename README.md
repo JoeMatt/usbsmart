@@ -261,7 +261,19 @@ usbsmart disk9 --save pages/      write the raw pages as .bin files
 usbsmart --decode pages/          decode pages saved earlier
 usbsmart disk9 --replay           the pages as text that `smartctl -a -` reads on stdin
 usbsmart disk9 --debug            also show each command sent and the bridge's answer
+usbsmart disk9 --members          the drives inside a two-bay ASMedia ASM1352R enclosure
+usbsmart disk9 --member 2         read one of those drives (any report option above)
 ```
+
+### Two-bay enclosures (ASM1352R)
+
+Two-bay RAID enclosures built on the ASMedia ASM1352R show the Mac one combined disk, and the
+ordinary commands reach only the first drive inside. The bridge picks a member drive from a
+reserved value in the ATA PASS-THROUGH protocol field (0xD for the first, 0xE for the second),
+the same form smartmontools uses for `-d usbasm1352r,N`. `--members` asks the combined disk and
+both members to identify themselves; `--member 1|2` reads one drive. Only the four one-sector
+reads can name a member: SMART RETURN STATUS and self-tests cannot, so a member's health verdict
+is worked out from its thresholds, and the driver refuses anything else.
 
 `--smartctl` works because smartctl can replay a recorded session: given `-` as the device, it
 reads `smartctl -r ataioctl,2` debug output from standard input and decodes it as if it had

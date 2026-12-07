@@ -35,7 +35,7 @@ jobs:
         run: |
           xcodebuild -project USBSmart.xcodeproj -scheme USBSmartHost \
             -configuration Release -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build
+            CODE_SIGNING_ALLOWED=NO ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO build
 
       # The app, the command and the driver must each run on Apple silicon and Intel.
       # The driver must never carry arm64e: that slice breaks loading with SIP on.

@@ -111,7 +111,7 @@ disk, read-write, exactly as it does without this driver.
 
 ## Downloadable releases
 
-[Download USBSmart 0.5.1 for Apple silicon](https://github.com/JoeMatt/usbsmart/releases/download/v0.5.1/USBSmart-0.5.1-arm64.dmg).
+[Download USBSmart 0.6.0 for Apple silicon](https://github.com/JoeMatt/usbsmart/releases/download/v0.6.0/USBSmart-0.6.0-arm64.dmg).
 Drag USBSmart into Applications. Open Driver Setup, activate the driver, then approve it in
 System Settings. Eject any mounted volumes before reconnecting the dock. The app requires
 macOS 14 or later and runs without a developer account or Xcode.
@@ -241,9 +241,7 @@ ln -s /Applications/USBSmart.app/Contents/MacOS/usbsmart /opt/homebrew/bin/usbsm
 ```
 
 A development-signed driver runs only on Macs registered in your developer account, and the
-signing lasts a year. This is the current development-signing path. A public download needs
-Apple to grant the DriverKit distribution entitlements, followed by Developer ID signing and
-notarization. A distribution request was submitted to Apple on 2026-11-18; approval is pending.
+signing lasts a year. The public download uses Developer ID signing and is notarized by Apple.
 
 To renew or update: rebuild, eject the dock's volumes, copy the app again,
 activate again. Bump both version numbers in `project.yml` for any driver change, or macOS
@@ -278,7 +276,7 @@ Saved pages contain the drive's serial number. `captures/` is git-ignored for th
 ## Drives on another Mac
 
 USBSmart can show the drives plugged into another Mac on your network, such as a headless Mac
-in a closet. Build USBSmart from source and open it on both Macs. The v0.5.1 download predates remote access.
+in a closet. Open USBSmart 0.6.0 or later on both Macs.
 
 1. On the Mac with the drives, open Settings → Other Macs, turn on **Allow paired Macs to manage
    USBSmart on this Mac** and click **Pair a Mac…**. Over SSH, `usbsmart remote pair` does the
@@ -289,7 +287,8 @@ in a closet. Build USBSmart from source and open it on both Macs. The v0.5.1 dow
 
 The other Mac's drives then appear in the sidebar under its name, with a menu in the toolbar to
 show all Macs, this Mac or one Mac. Refresh asks every connected Mac to scan again. Scan history
-is the history kept by the Mac the drive is plugged into.
+is the history kept by the Mac the drive is plugged into. Select a Mac before exporting JSON
+to save just that Mac’s drive reports.
 
 Remote management is off until you turn it on, and only paired Macs can connect. A paired Mac
 can ask for the latest scan, the scan history and a new scan, nothing else. `usbsmart remote

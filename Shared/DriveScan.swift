@@ -87,6 +87,12 @@ struct DriveReading: Identifiable {
     let error: String?
     let readAt: Date
     var snapshot: DriveSnapshot? = nil
+    /// The Mac the drive is plugged into, when it is not this one. `id` is then "<Mac id>/<disk>".
+    var machine: String? = nil
+    var machineName: String? = nil
+
+    /// The BSD name on the Mac the drive is plugged into.
+    var disk: String { machine == nil ? id : String(id.split(separator: "/").last ?? "") }
 
     enum Status: String, CaseIterable { case ok, partial, error }
 

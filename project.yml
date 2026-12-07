@@ -3,6 +3,12 @@ options:
   createIntermediateGroups: true
   deploymentTarget:
     macOS: "14.0"
+packages:
+  # Discovery, pairing and the encrypted channel for managing another Mac's drives.
+  # On the pull request branch until that is merged; then pin a release tag here.
+  DriveLink:
+    url: https://github.com/JoeMatt/drivelink
+    branch: claude/project-thread-i083a6
 settings:
   base:
     DEVELOPMENT_TEAM: S32Z3HMYVQ
@@ -27,12 +33,16 @@ targets:
         # embedded `usbsmart` command, and one would overwrite the other.
         EXECUTABLE_NAME: USBSmartApp
         GENERATE_INFOPLIST_FILE: YES
+        # Holds only what the generated plist cannot: the Bonjour service list.
+        INFOPLIST_FILE: Host/Info.plist
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
         INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 Joseph Mattiello"
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "USBSmart finds other Macs you have paired so it can show their drives."
         CODE_SIGN_ENTITLEMENTS: Host/USBSmartHost.entitlements
         ENABLE_HARDENED_RUNTIME: YES
         SWIFT_VERSION: "5.0"
     dependencies:
+      - package: DriveLink
       - target: USBSmartCLI
         embed: true
         copy:
@@ -58,6 +68,8 @@ targets:
         PRODUCT_NAME: usbsmart
         ENABLE_HARDENED_RUNTIME: YES
         SWIFT_VERSION: "5.0"
+    dependencies:
+      - package: DriveLink
   USBSmartDriver:
     type: driver-extension
     platform: macOS

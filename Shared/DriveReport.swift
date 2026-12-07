@@ -1,7 +1,22 @@
 import Foundation
 
+/// The raw pages a report was decoded from. Sent to a paired Mac, which decodes them with the
+/// same code, so a remote drive's report is exactly what the Mac it is plugged into shows.
+struct DrivePages: Codable, Equatable {
+    var identify: Data
+    var data: Data?
+    var thresholds: Data?
+    /// "passed", "failed" or "unknown".
+    var health: String
+    var healthDetail: String?
+    var warnings: [String]
+    var selfTestLog: Data?
+    var errorLog: Data?
+}
+
 /// A value snapshot. No IOKit handles escape the background reader.
 struct DriveReport {
+    let pages: DrivePages
     let identity: Identity
     let table: SmartTable?
     let health: Health
@@ -14,11 +29,40 @@ struct DriveReport {
         precondition(identify.count == 512)
         precondition(data == nil || data?.count == 512)
         precondition(thresholds == nil || thresholds?.count == 512)
+        var healthName = "unknown"
+        var healthDetail: String?
+        switch health {
+        case .passed: healthName = "passed"
+        case .failed: healthName = "failed"
+        case .unknown(let why): healthDetail = why
+        }
+        pages = DrivePages(identify: Data(identify), data: data.map { Data($0) }, thresholds: thresholds.map { Data($0) },
+                           health: healthName, healthDetail: healthDetail, warnings: warnings,
+                           selfTestLog: selfTestLog.map { Data($0) }, errorLog: errorLog.map { Data($0) })
         identity = Identity(identify)
         table = data.map { SmartTable(data: $0, thresholds: thresholds) }
         self.health = health
         self.warnings = warnings
         selfTest = data.map { SelfTestInfo(data: $0, selfTestLog: selfTestLog, errorLog: errorLog) }
+    }
+
+    /// Decodes pages received from another Mac. Nil if any page is not the 512 bytes the
+    /// decoders require, so nothing off the network can reach their preconditions.
+    init?(pages: DrivePages) {
+        func page(_ data: Data?) -> [UInt8]?? {
+            guard let data else { return .some(nil) }
+            return data.count == 512 ? .some(Array(data)) : nil
+        }
+        guard pages.identify.count == 512, let data = page(pages.data), let thresholds = page(pages.thresholds),
+              let selfTestLog = page(pages.selfTestLog), let errorLog = page(pages.errorLog) else { return nil }
+        let health: Health
+        switch pages.health {
+        case "passed": health = .passed
+        case "failed": health = .failed
+        default: health = .unknown(pages.healthDetail ?? "The other Mac did not get the drive's own verdict.")
+        }
+        self.init(identify: Array(pages.identify), data: data, thresholds: thresholds, health: health,
+                  warnings: pages.warnings, selfTestLog: selfTestLog, errorLog: errorLog)
     }
 
     static func read(_ disk: SmartDisk) throws -> DriveReport {

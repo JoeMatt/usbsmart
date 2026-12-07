@@ -275,6 +275,27 @@ its threshold), so the command can be used in scripts.
 
 Saved pages contain the drive's serial number. `captures/` is git-ignored for that reason.
 
+## Drives on another Mac
+
+USBSmart can show the drives plugged into another Mac on your network, such as a headless Mac
+in a closet. USBSmart must be open on both Macs.
+
+1. On the Mac with the drives, open Settings → Other Macs, turn on **Allow paired Macs to manage
+   USBSmart on this Mac** and click **Pair a Mac…**. Over SSH, `usbsmart remote pair` does the
+   pairing step.
+2. On the Mac you are sitting at, open Settings → Other Macs and click **Pair…** next to the
+   first Mac. It shows an 8-digit code; type it here.
+3. Back on the first Mac, finish pairing, but only if the second Mac says the code matched.
+
+The other Mac's drives then appear in the sidebar under its name, with a menu in the toolbar to
+show all Macs, this Mac or one Mac. Refresh asks every connected Mac to scan again. Scan history
+is the history kept by the Mac the drive is plugged into.
+
+Remote management is off until you turn it on, and only paired Macs can connect. A paired Mac
+can ask for the latest scan, the scan history and a new scan, nothing else. `usbsmart remote
+list`, `revoke` and `allow` manage pairings and an optional address allow-list. Pairing is
+shared with the other apps that use [DriveLink](https://github.com/JoeMatt/drivelink).
+
 ## Adding another bridge
 
 `bridges.json` lists the exact USB bridge IDs.

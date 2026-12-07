@@ -1,3 +1,4 @@
+import DriveLink
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -12,17 +13,18 @@ struct DrivesView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $model.selectedID) {
-                Section(model.isSample ? "Sample drive" : "Supported drives") {
-                    ForEach(model.drives) { drive in
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "externaldrive.fill").foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(drive.name).font(.headline)
-                                Text(drive.report?.identity.capacityText ?? "Could not read drive")
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                Text(drive.id).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            }
-                        }.padding(.vertical, 5).tag(drive.id)
+                if model.showsLocal {
+                    Section(model.isSample ? "Sample drive" : model.remote.isEmpty ? "Supported drives" : "This Mac") {
+                        ForEach(model.drives) { drive in row(drive) }
+                    }
+                }
+                ForEach(model.visibleRemote) { group in
+                    Section(group.name) {
+                        ForEach(group.drives) { drive in row(drive) }
+                        if group.drives.isEmpty {
+                            Text(group.status ?? (group.isReading ? "Reading drives…" : "No supported drive connected"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -35,11 +37,13 @@ struct DrivesView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding()
             }
         } detail: {
-            if let drive = model.drives.first(where: { $0.id == model.selectedID }) {
+            if let drive = model.reading(model.selectedID) {
                 if let report = drive.report {
-                    let scans = drive.snapshot?.driveId.flatMap { model.history.drives[$0] } ?? []
+                    let scans = drive.snapshot?.driveId.flatMap { model.history(for: drive).drives[$0] } ?? []
                     ReportView(report: report, readAt: drive.readAt, isSample: model.isSample,
-                               snapshot: drive.snapshot, scans: scans, historyError: model.historyError)
+                               snapshot: drive.snapshot, scans: scans,
+                               historyError: drive.machine == nil ? model.historyError : nil,
+                               machineName: drive.machineName)
                 } else {
                     ContentUnavailableView {
                         Label("Could not read this drive", systemImage: "exclamationmark.triangle")
@@ -57,15 +61,23 @@ struct DrivesView: View {
                     Text("For the first use, activate the driver and approve it in System Settings, then reconnect the dock.")
                 } actions: {
                     SettingsLink { Text("Set up driver") }
-                    Button("Refresh") { model.refresh() }.disabled(model.isReading || model.isSample)
+                    Button("Refresh") { model.refreshAll() }.disabled(model.isReading || model.isSample)
                 }.padding()
             }
         }
         .navigationTitle(model.isSample ? "USBSmart — Sample data" : "USBSmart")
         .toolbar {
             ToolbarItemGroup {
-                if model.isReading { ProgressView().controlSize(.small) }
-                Button { model.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                if !model.remote.isEmpty {
+                    Picker("Show drives on", selection: $model.machineFilter) {
+                        Text("All Macs").tag("all")
+                        Text("This Mac").tag("local")
+                        ForEach(model.remote) { Text($0.name).tag($0.id) }
+                    }
+                    .help("Choose which Mac's drives to list")
+                }
+                if model.isReading || model.remote.contains(where: \.isReading) { ProgressView().controlSize(.small) }
+                Button { model.refreshAll() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .disabled(model.isReading || model.isSample).keyboardShortcut("r", modifiers: .command)
                 Button { showHistory = true } label: { Label("Scan history", systemImage: "clock.arrow.circlepath") }
                     .disabled(model.isSample)
@@ -79,7 +91,8 @@ struct DrivesView: View {
         }
         .frame(minWidth: 900, minHeight: 600)
         .sheet(isPresented: $showHistory) {
-            ScanHistoryView(history: model.history, selectedDriveId: selectedDriveId, error: model.historyError)
+            ScanHistoryView(history: model.history(for: selected), selectedDriveId: selectedDriveId,
+                            error: selected?.machine == nil ? model.historyError : nil)
         }
         .fileExporter(isPresented: $showExport, document: exportDocument,
                       contentType: .json, defaultFilename: "USBSmart scan") { result in
@@ -94,8 +107,20 @@ struct DrivesView: View {
         }
     }
 
-    private var selectedDriveId: String? {
-        model.drives.first(where: { $0.id == model.selectedID })?.snapshot?.driveId
+    private var selected: DriveReading? { model.reading(model.selectedID) }
+
+    private var selectedDriveId: String? { selected?.snapshot?.driveId }
+
+    private func row(_ drive: DriveReading) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "externaldrive.fill").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(drive.name).font(.headline)
+                Text(drive.report?.identity.capacityText ?? "Could not read drive")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(drive.disk).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+        }.padding(.vertical, 5).tag(drive.id)
     }
 
     private func exportScan() {
@@ -111,8 +136,18 @@ struct DrivesView: View {
 
 struct DriverSettingsView: View {
     @ObservedObject var extensionModel: ExtensionModel
+    @ObservedObject var remote: RemoteCoordinator
 
     var body: some View {
+        TabView {
+            driver.tabItem { Label("Driver", systemImage: "gearshape") }
+            RemoteSettingsView(appName: "USBSmart", hosting: remote.hosting, machines: remote.machines)
+                .frame(width: 520, height: 460)
+                .tabItem { Label("Other Macs", systemImage: "network") }
+        }
+    }
+
+    private var driver: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Set up the driver").font(.title2.bold())
             Text("Keep USBSmart in Applications. Click Activate, then approve USBSmart under System Settings → General → Login Items & Extensions → Driver Extensions.")
@@ -153,6 +188,7 @@ private struct ReportView: View {
     let snapshot: DriveSnapshot?
     let scans: [DriveSnapshot]
     let historyError: String?
+    var machineName: String? = nil
 
     private var color: Color {
         switch report.verdict { case .passed: return .green; case .failed: return .red; case .unknown: return .orange }
@@ -168,6 +204,9 @@ private struct ReportView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(report.identity.model).font(.largeTitle.bold()).textSelection(.enabled)
                     Text(report.identity.capacityText).foregroundStyle(.secondary)
+                    if let machineName {
+                        Label("Plugged into \(machineName)", systemImage: "network").font(.callout).foregroundStyle(.secondary)
+                    }
                 }
                 HStack(alignment: .top, spacing: 16) {
                     Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(color)

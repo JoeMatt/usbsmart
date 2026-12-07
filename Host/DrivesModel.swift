@@ -4,7 +4,39 @@ import SwiftUI
 
 /// Reads run serially off the main thread. Disk Arbitration callbacks only schedule a scan;
 /// they do not mount, unmount, repair or write to any disk.
+/// Another Mac's drives, as its copy of USBSmart reports them.
+struct RemoteGroup: Identifiable {
+    let id: String
+    var name: String
+    var drives: [DriveReading] = []
+    var history = ScanHistory()
+    var lastRefresh: Date?
+    var isReading = false
+    /// Why there is nothing to show, when there is nothing.
+    var status: String?
+}
+
 final class DrivesModel: ObservableObject {
+    /// Which Macs the sidebar lists: "all", "local" or a Mac's id.
+    @Published var machineFilter = "all"
+    /// Filled in by `RemoteCoordinator`. Empty unless other Macs are paired.
+    @Published var remote: [RemoteGroup] = []
+    /// Called on the main thread after each local scan, so connected Macs can be told.
+    var onScan: (() -> Void)?
+
+    var showsLocal: Bool { machineFilter == "all" || machineFilter == "local" || !remote.contains { $0.id == machineFilter } }
+    var visibleRemote: [RemoteGroup] {
+        machineFilter == "all" ? remote : remote.filter { $0.id == machineFilter }
+    }
+    /// Local drives first, then every other Mac's.
+    var allDrives: [DriveReading] { drives + remote.flatMap(\.drives) }
+    func reading(_ id: String?) -> DriveReading? { id.flatMap { id in allDrives.first { $0.id == id } } }
+    /// The history kept by the Mac the drive is plugged into.
+    func history(for reading: DriveReading?) -> ScanHistory {
+        guard let machine = reading?.machine else { return history }
+        return remote.first { $0.id == machine }?.history ?? ScanHistory()
+    }
+
     @Published var drives: [DriveReading] = []
     @Published var selectedID: String?
     @Published var isReading = false
@@ -85,6 +117,15 @@ final class DrivesModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }
 
+    /// Set by `RemoteCoordinator`: asks every connected Mac to scan again.
+    var refreshRemote: (() -> Void)?
+
+    /// What the Refresh buttons do: this Mac and every connected Mac.
+    func refreshAll() {
+        refresh()
+        refreshRemote?()
+    }
+
     func refresh() {
         guard !isSample else { return }
         guard !isReading else { refreshAgain = true; return }
@@ -113,10 +154,11 @@ final class DrivesModel: ObservableObject {
                 }
                 self.drives = scan.readings
                 self.lastRefresh = scan.completedAt
-                if !self.drives.contains(where: { $0.id == self.selectedID }) {
-                    self.selectedID = self.drives.first?.id
+                if self.reading(self.selectedID) == nil {
+                    self.selectedID = self.drives.first?.id ?? self.allDrives.first?.id
                 }
                 self.isReading = false
+                self.onScan?()
             }
         }
     }

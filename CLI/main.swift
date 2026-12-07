@@ -4,6 +4,7 @@
 //  usbsmart: SMART data for SATA drives in USB docks, read through the USBSmart driver.
 //
 
+import DriveLink
 import Foundation
 
 let toolVersion = "0.5.1"
@@ -32,6 +33,10 @@ let usage = """
                                        the whole surface and takes hours on a big disk
       usbsmart <disk> --selftest-status
                                        whether a test is running, and the drive's test log
+
+      usbsmart remote pair|list|revoke|allow
+                                       pair with another Mac so the USBSmart app there can
+                                       show this Mac's drives; `usbsmart remote` lists the forms
 
     <disk> is a BSD name such as disk9 or /dev/disk9.
 
@@ -385,6 +390,9 @@ if arguments.contains("--help") || arguments.contains("-h") {
 if arguments.contains("--version") {
     print("usbsmart \(toolVersion)")
     exit(0)
+}
+if arguments.first == "remote" {
+    RemoteCommand.main(Array(arguments.dropFirst()), tool: "usbsmart")
 }
 
 /// Removes `flag` and the value after it from the arguments and returns the value.

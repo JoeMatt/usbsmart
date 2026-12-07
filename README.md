@@ -309,6 +309,7 @@ for every match.
 | `174c:55aa`, `174c:1153`, `174c:235c` | ASMedia SATA | Untested candidates |
 | `152d:0567`, `152d:0577`, `152d:0578`, `152d:0579`, `152d:0580` | JMicron SATA | Untested candidates |
 | `152d:1561` | JMicron JMS561 (Sabrent SATA dock) | SMART reads verified on four bays |
+| `152d:0583` | JMicron JMS583 (SATA mode) | Verified on hardware |
 | `1759:5000`, `1759:5002`, `1759:5100` | LucidPort SATA | Untested candidates |
 
 The catalog also includes exact USB IDs from a pinned
@@ -351,3 +352,15 @@ moving data over UAS.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Storage management suite
+
+Three Mac storage tools that work together. Each one works alone. Installed together, Drive Manager shows SMART health from USBSmart and bay, alert and history data from Drobo DriverKit.
+
+Work is underway to use [DriveLink](https://github.com/JoeMatt/drivelink) to read drive health from a paired Mac on the local network.
+
+| Tool | What it does | Links |
+| --- | --- | --- |
+| **Drive Manager** | Every drive, the port and hub it is on, its volumes, speed and free space. Verified copies between drives. | [Project page](https://joemattiello.dev/DriveManager/) · [Source](https://github.com/JoeMatt/DriveManager) |
+| **USBSmart** | SMART health, temperature and wear for SATA drives in USB docks on Apple silicon. | [Project page](https://joemattiello.dev/usbsmart/) · [Source](https://github.com/JoeMatt/usbsmart) |
+| **Drobo DriverKit** | DriverKit driver and dashboard for the Drobo 8D Thunderbolt array on Apple silicon. | [Project page](https://joemattiello.dev/drobo-driverkit/) · [Source](https://github.com/JoeMatt/drobo-driverkit) |

@@ -8,15 +8,17 @@ name: Release (Developer ID, notarized draft)
 # RELEASE_HOST_PROFILE_BASE64, RELEASE_DRIVER_PROFILE_BASE64, RELEASE_CLI_PROFILE_BASE64
 # ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64
 # The certificate must be present in all three profiles. No development profiles are accepted.
-# The workflow creates a DRAFT release. Publish only after clean-Mac installation testing.
+# A version tag builds a DRAFT release. Publish after clean-Mac installation testing.
 on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       version:
         description: Exact project version (without v)
         required: true
         type: string
-        default: "0.6.0"
+        default: "0.7.0"
       credentials_only:
         description: Validate signing and notarization credentials without profiles or release artifacts
         required: true
@@ -39,17 +41,19 @@ jobs:
       - name: Validate version input
         if: ${{ !inputs.credentials_only }}
         env:
-          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           python3 - <<'PY'
           import os, re, subprocess
-          version = os.environ['RELEASE_VERSION']
+          version = os.environ['RELEASE_VERSION'].removeprefix('v')
           assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Expected x.y.z'
           tag = 'refs/tags/v' + version
           lines = subprocess.check_output(['git', 'ls-remote', '--tags', 'origin', tag, tag + '^{}'], text=True).splitlines()
           refs = dict(line.split()[::-1] for line in lines)
           target = refs.get(tag + '^{}', refs.get(tag))
           assert target is None or target == os.environ['GITHUB_SHA'], 'Existing version tag points to a different commit'
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              print(f'RELEASE_VERSION={version}', file=env)
           PY
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -123,7 +127,6 @@ jobs:
       - name: Build, sign, notarize and package
         if: ${{ !inputs.credentials_only }}
         env:
-          RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_HOST_PROFILE: ${{ runner.temp }}/host.provisionprofile
           RELEASE_DRIVER_PROFILE: ${{ runner.temp }}/driver.provisionprofile
           RELEASE_CLI_PROFILE: ${{ runner.temp }}/cli.provisionprofile
@@ -133,8 +136,6 @@ jobs:
         run: python3 scripts/release.py package --version "$RELEASE_VERSION"
       - name: Check installation from the notarized disk image on the hosted Mac
         if: ${{ !inputs.credentials_only }}
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           app=/Applications/USBSmart.app
@@ -151,25 +152,46 @@ jobs:
           open -n -g "$app"
           sleep 3
           pgrep -f "^$app/Contents/MacOS/USBSmartApp"
+      - name: Sign the update archive and feed
+        if: ${{ !inputs.credentials_only }}
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${SPARKLE_PRIVATE_KEY:?Sparkle signing key is required}"
+          tools="$RUNNER_TEMP/sparkle"
+          mkdir "$tools"
+          curl -fsSL https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz -o "$tools/Sparkle-2.10.1.tar.xz"
+          (cd "$tools" && echo '1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  Sparkle-2.10.1.tar.xz' | shasum -a 256 -c -)
+          tar -xf "$tools/Sparkle-2.10.1.tar.xz" -C "$tools" bin/sign_update
+          archive="build/release/USBSmart-$RELEASE_VERSION-universal.zip"
+          signer="$tools/bin/sign_update"
+          export VERSION="$RELEASE_VERSION"
+          BUILD_NUMBER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' /Applications/USBSmart.app/Contents/Info.plist)"
+          export BUILD_NUMBER
+          UPDATE_SIGNATURE="$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$signer" --ed-key-file - -p "$archive")" python3 scripts/appcast.py
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | "$signer" --ed-key-file - build/release/appcast.xml
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | "$signer" --ed-key-file - --verify build/release/appcast.xml
+
       - name: Save verified release artifacts
         if: ${{ !inputs.credentials_only }}
         uses: actions/upload-artifact@v4
         with:
-          name: USBSmart-${{ inputs.version }}-universal
+          name: USBSmart-${{ env.RELEASE_VERSION }}-universal
           path: |
             build/release/USBSmart-*.dmg
             build/release/USBSmart-*.zip
             build/release/SHA256SUMS.txt
+            build/release/appcast.xml
             build/release/*-notarization.json
           if-no-files-found: error
       - name: Create draft release
         if: ${{ !inputs.credentials_only }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           gh release create "v$RELEASE_VERSION" \
-            build/release/USBSmart-*.dmg build/release/USBSmart-*.zip build/release/SHA256SUMS.txt \
+            build/release/USBSmart-*.dmg build/release/USBSmart-*.zip build/release/SHA256SUMS.txt build/release/appcast.xml \
             --target "$GITHUB_SHA" --draft --title "USBSmart $RELEASE_VERSION" --notes-file packaging/notes.txt
       - name: Remove temporary credentials
         if: always()

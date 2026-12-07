@@ -228,6 +228,11 @@ def package(config, args, output):
         # Exercise both the installed entry point and its usual symlink use without hardware.
         run(['codesign', '--force', '--sign', args.identity, '--timestamp', '--options', 'runtime', cli])
         run([cli, '--version'])
+    sparkle = app / 'Contents/Frameworks/Sparkle.framework/Versions/B'
+    require(sparkle.is_dir(), 'Expected the embedded Sparkle update framework')
+    for target in [sparkle / 'Autoupdate', sparkle / 'Updater.app',
+                   *sorted((sparkle / 'XPCServices').glob('*.xpc')), sparkle]:
+        run(['codesign', '--force', '--sign', args.identity, '--timestamp', '--options', 'runtime', target])
     # No --deep signing: sign each executable from the inside out.
     for target, ent in [(cli, None), (driver, 'driver'), (app, 'host')]:
         command = ['codesign', '--force', '--sign', args.identity, '--timestamp', '--options', 'runtime']

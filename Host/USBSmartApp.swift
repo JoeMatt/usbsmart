@@ -10,6 +10,7 @@
 //
 
 import AppKit
+import Sparkle
 import SwiftUI
 import SystemExtensions
 
@@ -18,6 +19,39 @@ let driverIdentifier = "com.joemattiello.USBSmart.driver"
 
 final class ExtensionModel: NSObject, ObservableObject, OSSystemExtensionRequestDelegate {
     @Published var status = "Idle."
+
+    @Published private(set) var driverState = "Status has not been checked."
+    @Published private(set) var needsApproval = false
+    private var statusRequest: OSSystemExtensionRequest?
+
+    func checkStatus() {
+        guard statusRequest == nil else { return }
+        let request = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: driverIdentifier, queue: .main)
+        statusRequest = request
+        request.delegate = self
+        OSSystemExtensionManager.shared.submitRequest(request)
+    }
+
+    func openApprovalSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func request(_ request: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
+        guard request === statusRequest else { return }
+        statusRequest = nil
+        needsApproval = properties.contains { $0.isAwaitingUserApproval }
+        let entries = properties.map { item in
+            let state: String
+            if item.isUninstalling { state = "Removing" }
+            else if item.isAwaitingUserApproval { state = "Waiting for approval" }
+            else if item.isEnabled { state = "Enabled" }
+            else { state = "Disabled" }
+            return "\(item.bundleShortVersion) (\(item.bundleVersion)): \(state)"
+        }
+        driverState = entries.isEmpty ? "Driver is not registered." : entries.joined(separator: "\n")
+    }
 
     func activate() {
         submit(OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: driverIdentifier,
@@ -52,12 +86,15 @@ final class ExtensionModel: NSObject, ObservableObject, OSSystemExtensionRequest
     }
 
     func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        needsApproval = true
         report("Waiting for approval: System Settings → General → Login Items & Extensions → "
                + "Driver Extensions → turn on USBSmart.")
     }
 
     func request(_ request: OSSystemExtensionRequest,
                  didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        guard request !== statusRequest else { return }
+        checkStatus()
         switch result {
         case .completed:
             report("Done. Unplug and replug the dock so the driver attaches to its drive.")
@@ -69,6 +106,11 @@ final class ExtensionModel: NSObject, ObservableObject, OSSystemExtensionRequest
     }
 
     func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+        if request === statusRequest {
+            statusRequest = nil
+            driverState = "Could not read driver status. \(error.localizedDescription)"
+            return
+        }
         let nsError = error as NSError
         report("Failed: \(nsError.localizedDescription) (\(nsError.domain) \(nsError.code))")
     }
@@ -80,6 +122,7 @@ final class USBSmartAppDelegate: NSObject, NSApplicationDelegate {
 
 @main
 struct USBSmartApp: App {
+    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     @NSApplicationDelegateAdaptor(USBSmartAppDelegate.self) private var appDelegate
     @StateObject private var model = ExtensionModel()
     @StateObject private var drives: DrivesModel
@@ -100,6 +143,11 @@ struct USBSmartApp: App {
                 }
         }
         .defaultSize(width: 1120, height: 760)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates(nil) }
+            }
+        }
 
         Settings {
             DriverSettingsView(extensionModel: model, remote: remote)

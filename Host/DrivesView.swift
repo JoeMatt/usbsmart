@@ -156,6 +156,13 @@ struct DriverSettingsView: View {
                 Button("Activate driver") { extensionModel.activate() }
                 Button("Deactivate driver") { extensionModel.deactivate() }
             }
+            Text(extensionModel.driverState).font(.callout).textSelection(.enabled)
+            HStack {
+                Button("Refresh Driver Status") { extensionModel.checkStatus() }
+                if extensionModel.needsApproval {
+                    Button("Open Driver Extension Settings") { extensionModel.openApprovalSettings() }
+                }
+            }
             Text(extensionModel.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             Text("Health scans read drive identity and SMART data.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -178,6 +185,7 @@ struct DriverSettingsView: View {
                 }
             }.frame(height: 190)
         }.padding(24).frame(width: 520)
+            .onAppear { extensionModel.checkStatus() }
     }
 }
 

@@ -1,7 +1,9 @@
-Read the SMART report for a drive attached to another Mac on your network. Open USBSmart on both Macs. On the Mac with the drive, open Settings → Other Macs, allow remote management, and choose Pair a Mac. Enter the pairing code on the viewing Mac and confirm the match on the host.
+USBSmart now checks for signed updates automatically. Choose Check for Updates in the app menu to check immediately.
 
-Select the paired Mac in the toolbar to see its drives. Refresh requests a new scan. History shows the readings stored on the Mac with the drive. Export JSON saves the readings for the selected Mac or for all visible Macs.
+Driver settings show which extension version macOS has registered, whether it is enabled, and whether it still needs approval. Pair Again in Other Macs can repair a connection without forgetting the Mac first.
 
-Requires Apple silicon and macOS 14 or later. Drag USBSmart into Applications. If you already use 0.5.1, replace the app. The driver is unchanged. On a first install, activate the driver on the Mac with the drive and approve it in System Settings. Eject mounted volumes before reconnecting your dock.
+This release adds an Intel build and SMART support for NVMe drives behind supported JMicron USB bridges. Check the bridge list for current hardware coverage.
 
-The app and disk image are Developer ID signed and notarized. SHA256SUMS.txt contains the checksums for both downloads.
+Drag USBSmart into Applications. Open Driver settings on the Mac with the attached drive to activate the new driver. If macOS asks, approve it in System Settings. Eject mounted volumes before reconnecting a dock.
+
+The app and disk image are Developer ID signed and notarized. SHA256SUMS.txt covers the disk image and ZIP.

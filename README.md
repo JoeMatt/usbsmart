@@ -154,10 +154,13 @@ disk, read-write, exactly as it does without this driver.
 
 ## Downloadable releases
 
-[Download USBSmart 0.6.0 for Apple silicon](https://github.com/JoeMatt/usbsmart/releases/download/v0.6.0/USBSmart-0.6.0-arm64.dmg).
+[Download the latest USBSmart release](https://github.com/JoeMatt/usbsmart/releases/latest).
 Drag USBSmart into Applications. Open Driver Setup, activate the driver, then approve it in
 System Settings. Eject any mounted volumes before reconnecting the dock. The app requires
 macOS 14 or later and runs without a developer account or Xcode.
+
+USBSmart checks for signed updates automatically. You can also choose **Check for Updates…**
+from the app menu.
 
 The signed GUI and bundled CLI are authorized to connect to this driver through
 `com.apple.developer.driverkit.userclient-access`. The distribution driver does not claim

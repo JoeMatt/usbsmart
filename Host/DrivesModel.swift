@@ -165,7 +165,7 @@ final class DrivesModel: ObservableObject {
                 self.drives = scan.readings
                 self.lastRefresh = scan.completedAt
                 if self.reading(self.selectedID) == nil {
-                    self.selectedID = self.drives.first?.id ?? self.allDrives.first?.id
+                    self.selectedID = self.shownDrives.first?.id
                 }
                 self.isReading = false
                 self.onScan?()

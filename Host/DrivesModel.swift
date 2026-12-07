@@ -33,8 +33,18 @@ final class DrivesModel: ObservableObject {
     func reading(_ id: String?) -> DriveReading? { id.flatMap { id in allDrives.first { $0.id == id } } }
     /// The history kept by the Mac the drive is plugged into.
     func history(for reading: DriveReading?) -> ScanHistory {
-        guard let machine = reading?.machine else { return history }
+        guard let machine = historyMachine(for: reading) else { return history }
         return remote.first { $0.id == machine }?.history ?? ScanHistory()
+    }
+    /// Whose history that is: nil for this Mac. A sidebar showing one other Mac means that Mac,
+    /// so its history can still be read when it has no drive plugged in to select.
+    func historyMachine(for reading: DriveReading?) -> String? {
+        remote.contains { $0.id == machineFilter } ? machineFilter : reading?.machine
+    }
+    /// The drives the sidebar lists now, and when the newest of their scans finished.
+    var shownDrives: [DriveReading] { (showsLocal ? drives : []) + visibleRemote.flatMap(\.drives) }
+    var shownScanDate: Date? {
+        ([showsLocal ? lastRefresh : nil] + visibleRemote.map(\.lastRefresh)).compactMap { $0 }.max()
     }
 
     @Published var drives: [DriveReading] = []
@@ -164,8 +174,9 @@ final class DrivesModel: ObservableObject {
     }
 
     func exportJSON() throws -> Data? {
-        guard !isSample, !isReading, let lastRefresh else { return nil }
-        return try DriveScan(readings: drives, completedAt: lastRefresh).json()
+        // What is on screen, so another Mac's drives are exported when they are what is shown.
+        guard !isSample, !isReading, let shownScanDate else { return nil }
+        return try DriveScan(readings: shownDrives, completedAt: shownScanDate).json()
     }
 
     private func loadSample(_ directory: String) {

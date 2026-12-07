@@ -82,7 +82,7 @@ struct DrivesView: View {
                 Button { showHistory = true } label: { Label("Scan history", systemImage: "clock.arrow.circlepath") }
                     .disabled(model.isSample)
                 Button { exportScan() } label: { Label("Export JSON", systemImage: "square.and.arrow.up") }
-                    .disabled(model.lastRefresh == nil || model.isReading || model.isSample)
+                    .disabled(model.shownScanDate == nil || model.isReading || model.isSample)
                 SettingsLink { Label("Driver setup", systemImage: "gearshape") }
                 Button { dismissWindow(id: driveMonitorWindowID) } label: {
                     Label("Close to Menu Bar", systemImage: "xmark")
@@ -92,7 +92,7 @@ struct DrivesView: View {
         .frame(minWidth: 900, minHeight: 600)
         .sheet(isPresented: $showHistory) {
             ScanHistoryView(history: model.history(for: selected), selectedDriveId: selectedDriveId,
-                            error: selected?.machine == nil ? model.historyError : nil)
+                            error: model.historyMachine(for: selected) == nil ? model.historyError : nil)
         }
         .fileExporter(isPresented: $showExport, document: exportDocument,
                       contentType: .json, defaultFilename: "USBSmart scan") { result in

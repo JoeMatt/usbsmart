@@ -278,7 +278,7 @@ Saved pages contain the drive's serial number. `captures/` is git-ignored for th
 ## Drives on another Mac
 
 USBSmart can show the drives plugged into another Mac on your network, such as a headless Mac
-in a closet. USBSmart must be open on both Macs.
+in a closet. Build USBSmart from source and open it on both Macs. The v0.5.1 download predates remote access.
 
 1. On the Mac with the drives, open Settings → Other Macs, turn on **Allow paired Macs to manage
    USBSmart on this Mac** and click **Pair a Mac…**. Over SSH, `usbsmart remote pair` does the
@@ -357,7 +357,7 @@ MIT. See [LICENSE](LICENSE).
 
 Three Mac storage tools that work together. Each one works alone. Installed together, Drive Manager shows SMART health from USBSmart and bay, alert and history data from Drobo DriverKit.
 
-Work is underway to use [DriveLink](https://github.com/JoeMatt/drivelink) to read drive health from a paired Mac on the local network.
+USBSmart uses [DriveLink](https://github.com/JoeMatt/drivelink) to read drive health from a paired Mac on the local network.
 
 | Tool | What it does | Links |
 | --- | --- | --- |

@@ -16,7 +16,7 @@ on:
         description: Exact project version (without v)
         required: true
         type: string
-        default: "0.5.1"
+        default: "0.6.0"
       credentials_only:
         description: Validate signing and notarization credentials without profiles or release artifacts
         required: true
@@ -131,6 +131,26 @@ jobs:
           RELEASE_NOTARY_PROFILE: release-notary
           RELEASE_KEYCHAIN: ${{ runner.temp }}/release-signing.keychain-db
         run: python3 scripts/release.py package --version "$RELEASE_VERSION"
+      - name: Check installation from the notarized disk image on the hosted Mac
+        if: ${{ !inputs.credentials_only }}
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          app=/Applications/USBSmart.app
+          test ! -e "$app"
+          mountpoint="$RUNNER_TEMP/usbsmart-install"
+          mkdir "$mountpoint"
+          hdiutil attach build/release/USBSmart-*.dmg -readonly -nobrowse -mountpoint "$mountpoint"
+          trap 'hdiutil detach "$mountpoint"' EXIT
+          ditto "$mountpoint/USBSmart.app" "$app"
+          codesign --verify --deep --strict "$app"
+          spctl --assess --type execute "$app"
+          xcrun stapler validate "$app"
+          "$app/Contents/MacOS/usbsmart" --version | grep -F "$RELEASE_VERSION"
+          open -n -g "$app"
+          sleep 3
+          pgrep -f "^$app/Contents/MacOS/USBSmartApp"
       - name: Save verified release artifacts
         if: ${{ !inputs.credentials_only }}
         uses: actions/upload-artifact@v4

@@ -18,6 +18,8 @@ struct DriveSnapshot: Codable {
     /// Added in 0.5.0; absent in older saved scans.
     var rotation: String? = nil
     var selfTest: SelfTestInfo? = nil
+    /// An NVMe drive's health log, in place of `attributes`. Absent for SATA drives.
+    var nvme: NVMeHealth? = nil
 
     struct AttributeRow: Codable {
         let id: UInt8
@@ -41,6 +43,7 @@ struct DriveSnapshot: Codable {
         verdict = report.verdict.rawValue.lowercased()
         rotation = report.identity.rotation
         selfTest = report.selfTest
+        nvme = report.nvme
         switch report.health {
         case .failed: verdictSource = "drive"
         case .passed where report.verdict == .passed: verdictSource = "drive"
@@ -73,7 +76,7 @@ struct DriveSnapshot: Codable {
         if let wwn = identity.wwn, usable(wwn) {
             input = "ata-wwn\u{0}\(wwn)"
         } else if !identity.model.isEmpty, usable(identity.serial) {
-            input = "ata-serial\u{0}\(identity.model)\u{0}\(identity.serial)"
+            input = "\(identity.isNVMe ? "nvme" : "ata")-serial\u{0}\(identity.model)\u{0}\(identity.serial)"
         } else {
             return nil
         }

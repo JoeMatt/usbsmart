@@ -158,6 +158,81 @@ struct ReportTests {
               !emptyMetrics.contains("usbsmart_drive_health"), "An empty scan still reports count and freshness")
         for _ in 0..<ScanHistory.scansPerDrive { history.record(initial.readings) }
         check(history.drives[id]?.count == ScanHistory.scansPerDrive, "Cap retained history for each drive")
-        print("Report, scan history, JSON export, and Prometheus checks passed")
+
+        // NVMe: the health log and the start of Identify Controller, as a JMicron bridge returns them.
+        var nvmeIdentify = [UInt8](repeating: 0, count: 512)
+        func text(_ value: String, at offset: Int, length: Int) {
+            let bytes = Array(value.utf8) + [UInt8](repeating: 0x20, count: length - value.utf8.count)
+            nvmeIdentify.replaceSubrange(offset..<(offset + length), with: bytes)
+        }
+        text("NVMESERIAL0001", at: 4, length: 20)
+        text("TESTNVME FIXTURE 2TB", at: 24, length: 40)
+        text("FW2", at: 64, length: 8)
+        var nvmeLog = [UInt8](repeating: 0, count: 512)
+        func counter(_ offset: Int, _ value: UInt64) {
+            for i in 0..<8 { nvmeLog[offset + i] = UInt8((value >> (8 * UInt64(i))) & 0xFF) }
+        }
+        nvmeLog[1] = UInt8(315 & 0xFF); nvmeLog[2] = UInt8(315 >> 8)    // 315 K = 42 C
+        nvmeLog[3] = 100; nvmeLog[4] = 10; nvmeLog[5] = 3
+        counter(32, 1_000_000); counter(48, 23_437_500)                 // 23,437,500 units = 12.00 TB
+        counter(112, 250); counter(128, 8941); counter(144, 93)
+        let capacity: UInt64 = 2_000_398_934_016
+        let healthy = DriveReport(nvmeIdentify: nvmeIdentify, nvmeLog: nvmeLog, capacityBytes: capacity)
+        check(healthy.identity.isNVMe && healthy.identity.model == "TESTNVME FIXTURE 2TB" &&
+              healthy.identity.serial == "NVMESERIAL0001" && healthy.identity.firmware == "FW2" &&
+              healthy.identity.capacityBytes == capacity, "Decode the NVMe identity and keep the disk's size")
+        check(healthy.verdict == .passed && healthy.issues.isEmpty && healthy.concerns.isEmpty,
+              "No critical warning is the drive's own pass")
+        check(healthy.nvme?.temperatureCelsius == 42 && healthy.nvme?.powerOnHours == 8941 &&
+              healthy.nvme?.unsafeShutdowns == 93 && healthy.nvme?.percentageUsed == 3 &&
+              healthy.metric(194) == "42" && healthy.metric(9) == "8941", "Decode the NVMe health log")
+        check(healthy.nvme?.rows.contains { $0.id == "data-units-written" && $0.value == "23437500 [12.00 TB]" } == true,
+              "Data units are 512,000 bytes each")
+        var warned = nvmeLog
+        warned[0] = 0x05
+        counter(160, 0)
+        warned[160] = 2
+        let failed = DriveReport(nvmeIdentify: nvmeIdentify, nvmeLog: warned, capacityBytes: capacity)
+        check(failed.verdict == .failed && failed.verdictDetail.contains("spare") && failed.verdictDetail.contains("reliability") &&
+              failed.concerns.contains { $0.contains("Media") }, "A critical warning is a failure, with its reasons")
+        let blank = DriveReport(nvmeIdentify: nvmeIdentify, nvmeLog: [UInt8](repeating: 0, count: 512), capacityBytes: capacity)
+        check(blank.verdict == .unknown && !blank.issues.isEmpty, "An all-zero log must not produce a pass")
+        let noLog = DriveReport(nvmeIdentify: nvmeIdentify, nvmeLog: nil, capacityBytes: capacity,
+                                warnings: ["The NVMe health log could not be read."])
+        check(noLog.verdict == .unknown && noLog.issues.count == 1, "A missing log must not produce a pass")
+        let anonymous = DriveReport(nvmeIdentify: nil, nvmeLog: nvmeLog, capacityBytes: nil)
+        check(anonymous.verdict == .passed && DriveSnapshot.stableID(for: anonymous.identity) == nil,
+              "The health log stands without an identity, but gets no history ID")
+        var huge = nvmeLog
+        huge[48 + 8] = 1
+        check(NVMeHealth(log: huge)?.dataUnitsWritten == .max, "A counter past 64 bits is shown at the limit")
+        let relayed = DriveReport(pages: healthy.pages)
+        check(relayed?.nvme == healthy.nvme && relayed?.identity.serial == "NVMESERIAL0001" &&
+              relayed?.identity.capacityBytes == capacity, "NVMe pages survive the trip to a paired Mac")
+        var short = healthy.pages
+        short.nvmeLog = Data(count: 100)
+        check(DriveReport(pages: short) == nil, "Reject NVMe pages of the wrong size from the network")
+        check(healthy.pages.identify.isEmpty, "A version without NVMe support must decline the report, not misread it")
+        let nvmeScan = scan([("disk9", report(data, thresholds)), ("disk14", healthy)], at: first)
+        let nvmeSnapshot = nvmeScan.readings[1].snapshot!
+        check(nvmeScan.exitStatus == 0 && nvmeSnapshot.verdict == "passed" && nvmeSnapshot.verdictSource == "drive" &&
+              nvmeSnapshot.driveId != nil && nvmeSnapshot.driveId != nvmeScan.readings[0].snapshot?.driveId,
+              "An NVMe drive scans as ok with the drive's verdict")
+        let nvmeJSON = String(decoding: try nvmeScan.json(), as: UTF8.self)
+        check(nvmeJSON.contains("\"percentageUsed\" : 3") && !nvmeJSON.contains("NVMESERIAL0001"),
+              "Export the NVMe log without the serial")
+        let nvmeMetrics = nvmeScan.prometheusMetrics()
+        let nvmeLabel = "{drive_id=\"\(nvmeSnapshot.driveId!)\"}"
+        check(nvmeMetrics.contains("usbsmart_drive_temperature_celsius\(nvmeLabel) 42\n") &&
+              nvmeMetrics.contains("usbsmart_drive_power_on_seconds\(nvmeLabel) 32187600\n") &&
+              nvmeMetrics.contains("usbsmart_nvme_percentage_used\(nvmeLabel) 3\n") &&
+              nvmeMetrics.contains("usbsmart_nvme_media_errors\(nvmeLabel) 0\n"), "NVMe health reaches Prometheus")
+        var nvmeHistory = ScanHistory()
+        check(nvmeHistory.record([nvmeScan.readings[1]]), "An NVMe scan has no attribute table but still belongs in history")
+        let later = scan([("disk14", failed)], at: second).readings[0].snapshot!
+        let nvmeChanges = ScanChange.between(nvmeSnapshot, later)
+        check(nvmeChanges.contains { $0.id == "nvme-media-errors" && $0.before == "0" && $0.after == "2" } &&
+              nvmeChanges.contains { $0.id == "verdict" && $0.after == "Failed" }, "Compare NVMe logs across scans")
+        print("Report, scan history, JSON export, Prometheus, and NVMe checks passed")
     }
 }

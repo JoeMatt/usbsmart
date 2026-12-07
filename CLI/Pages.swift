@@ -19,8 +19,27 @@ struct Identity {
     let rotation: String
     let smartSupported: Bool
     let smartEnabled: Bool
+    /// An NVMe drive (see Shared/NVMe.swift). Its sector sizes are not read and stay at 512.
+    let isNVMe: Bool
+
+    init(model: String, serial: String, firmware: String, wwn: String?, sectors: UInt64,
+         logicalSectorSize: Int, physicalSectorSize: Int, rotation: String,
+         smartSupported: Bool, smartEnabled: Bool, isNVMe: Bool) {
+        self.model = model
+        self.serial = serial
+        self.firmware = firmware
+        self.wwn = wwn
+        self.sectors = sectors
+        self.logicalSectorSize = logicalSectorSize
+        self.physicalSectorSize = physicalSectorSize
+        self.rotation = rotation
+        self.smartSupported = smartSupported
+        self.smartEnabled = smartEnabled
+        self.isNVMe = isNVMe
+    }
 
     init(_ page: [UInt8]) {
+        isNVMe = false
         func word(_ index: Int) -> UInt16 { page.le16(index * 2) }
         // ATA strings are stored with the two bytes of each word swapped.
         func string(_ first: Int, _ last: Int) -> String {

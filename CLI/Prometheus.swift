@@ -66,16 +66,35 @@ extension DriveScan {
         gauge("drive_capacity_bytes", "Drive capacity in bytes.", drives.compactMap { reading, labels in
             reading.snapshot.map { MetricSample($0.capacityBytes, labels: labels) }
         })
-        gauge("drive_temperature_celsius", "Drive temperature in degrees Celsius from SMART attribute 194 or 190.", drives.compactMap { reading, labels in
+        gauge("drive_temperature_celsius", "Drive temperature in degrees Celsius from SMART attribute 194 or 190, or the NVMe composite temperature.", drives.compactMap { reading, labels in
+            if let nvme = reading.snapshot?.nvme {
+                return nvme.temperatureCelsius.map { MetricSample($0, labels: labels) }
+            }
             guard let attributes = reading.snapshot?.attributes,
                   let row = attributes.first(where: { $0.id == 194 }) ?? attributes.first(where: { $0.id == 190 })
             else { return nil }
             return MetricSample(row.rawValue & 0xff, labels: labels)
         })
         gauge("drive_power_on_seconds", "Estimated drive power-on time in seconds, assuming SMART attribute 9 is in hours.", drives.compactMap { reading, labels in
+            if let nvme = reading.snapshot?.nvme {
+                let (seconds, overflow) = nvme.powerOnHours.multipliedReportingOverflow(by: 3600)
+                return overflow ? nil : MetricSample(seconds, labels: labels)
+            }
             guard let row = reading.snapshot?.attributes.first(where: { $0.id == 9 }) else { return nil }
             return MetricSample((row.rawValue & 0xff_ffff) * 3600, labels: labels)
         })
+
+        let nvme = drives.compactMap { reading, labels in reading.snapshot?.nvme.map { (log: $0, labels: labels) } }
+        gauge("nvme_critical_warning", "NVMe critical warning bits. Zero on a healthy drive.",
+              nvme.map { MetricSample($0.log.criticalWarning, labels: $0.labels) })
+        gauge("nvme_percentage_used", "NVMe estimate of rated endurance used, in percent. Can pass 100.",
+              nvme.map { MetricSample($0.log.percentageUsed, labels: $0.labels) })
+        gauge("nvme_available_spare_percent", "NVMe remaining spare capacity, in percent.",
+              nvme.map { MetricSample($0.log.availableSparePercent, labels: $0.labels) })
+        gauge("nvme_media_errors", "NVMe media and data integrity errors.",
+              nvme.map { MetricSample($0.log.mediaErrors, labels: $0.labels) })
+        gauge("nvme_data_units_written", "NVMe data units written. One unit is 512,000 bytes.",
+              nvme.map { MetricSample($0.log.dataUnitsWritten, labels: $0.labels) })
 
         let attributes = drives.flatMap { reading, labels in
             (reading.snapshot?.attributes ?? []).map { row in

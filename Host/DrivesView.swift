@@ -57,7 +57,7 @@ struct DrivesView: View {
                     Label(model.isReading ? "Reading drives…" : "No supported drive connected",
                           systemImage: "externaldrive.badge.questionmark")
                 } description: {
-                    Text("Connect a SATA drive in a listed USB dock. Open Driver setup to see the bridge compatibility list.")
+                    Text("Connect a drive in a listed USB dock or enclosure. Open Driver setup to see the bridge compatibility list.")
                     Text("For the first use, activate the driver and approve it in System Settings, then reconnect the dock.")
                 } actions: {
                     SettingsLink { Text("Set up driver") }
@@ -161,7 +161,7 @@ struct DriverSettingsView: View {
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             Text("Bridge compatibility").font(.headline)
-            Text("Listed bridges use standard SAT commands. The VIA Labs VL715 and Sabrent JMS561 have been verified. The other matches are candidates. UAS operation is unverified.")
+            Text("Listed bridges use standard SAT commands, except the JMicron NVMe entries, which use JMicron's NVMe commands. The VIA Labs VL715 and Sabrent JMS561 have been verified. The other matches are candidates. UAS operation is unverified.")
                 .font(.caption).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -220,8 +220,13 @@ private struct ReportView: View {
                 HStack(alignment: .top, spacing: 24) {
                     metric("Temperature", value: report.metric(194) ?? report.metric(190), suffix: " °C", firstOnly: true)
                     metric("Power-on hours", value: report.metric(9))
-                    metric("Reallocated sectors", value: report.metric(5))
-                    metric("Pending sectors", value: report.metric(197))
+                    if report.identity.isNVMe {
+                        metric("Endurance used", value: report.nvme.map { "\($0.percentageUsed)" }, suffix: "%")
+                        metric("Media errors", value: report.nvme.map { "\($0.mediaErrors)" })
+                    } else {
+                        metric("Reallocated sectors", value: report.metric(5))
+                        metric("Pending sectors", value: report.metric(197))
+                    }
                 }
                 if !isSample {
                     GroupBox("Changed since last valid scan") {
@@ -248,10 +253,21 @@ private struct ReportView: View {
                     Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
                         info("Serial number", report.identity.serial)
                         info("Firmware", report.identity.firmware)
-                        info("Rotation", report.identity.rotation)
-                        info("Sector sizes", "\(report.identity.logicalSectorSize) logical / \(report.identity.physicalSectorSize) physical bytes")
-                        info("SMART", report.identity.smartSupported ? (report.identity.smartEnabled ? "Enabled" : "Disabled") : "Not supported")
+                        if report.identity.isNVMe {
+                            info("Type", "NVMe solid state drive")
+                        } else {
+                            info("Rotation", report.identity.rotation)
+                            info("Sector sizes", "\(report.identity.logicalSectorSize) logical / \(report.identity.physicalSectorSize) physical bytes")
+                            info("SMART", report.identity.smartSupported ? (report.identity.smartEnabled ? "Enabled" : "Disabled") : "Not supported")
+                        }
                     }.font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                }
+                if let nvme = report.nvme {
+                    GroupBox("NVMe health log") {
+                        Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
+                            ForEach(nvme.rows, id: \.id) { row in info(row.name, row.value) }
+                        }.font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                    }
                 }
                 if let table = report.table {
                     VStack(alignment: .leading, spacing: 10) {
@@ -294,7 +310,7 @@ private struct ReportView: View {
             Text(historyError).foregroundStyle(.secondary)
         } else if snapshot?.driveId == nil {
             Text("This drive did not provide a unique identity for history.").foregroundStyle(.secondary)
-        } else if let snapshot, snapshot.attributes.isEmpty {
+        } else if let snapshot, snapshot.attributes.isEmpty, snapshot.nvme == nil {
             Text("This scan has no valid SMART attributes to compare.").foregroundStyle(.secondary)
         } else if let snapshot, scans.first?.readAt == snapshot.readAt, let previous = scans.dropFirst().first {
             ScanChangesView(previous: previous, current: snapshot)

@@ -9,7 +9,8 @@ import Foundation
 import IOKit
 
 /// The driver's whole command set (USBSmartCommand in the driver). All read-only except
-/// selfTest, which starts or stops one of the drive's own background self-tests.
+/// selfTest, which starts or stops one of the drive's own background self-tests. The two NVMe
+/// commands are for a drive behind a JMicron NVMe bridge, which takes none of the others.
 enum SmartCommand: UInt32 {
     case identify = 0
     case readData = 1
@@ -17,6 +18,17 @@ enum SmartCommand: UInt32 {
     case returnStatus = 3
     case readLog = 4
     case selfTest = 5
+    case nvmeIdentify = 6
+    case nvmeSmartLog = 7
+
+    /// Bytes the bridge should hand over for a read (the driver returns the first 512).
+    var transferBytes: UInt64 {
+        switch self {
+        case .returnStatus, .selfTest: return 0
+        case .nvmeIdentify: return 4096
+        default: return 512
+        }
+    }
 }
 
 /// The drive a command is for (USBSmartSlot in the driver). Two-bay ASMedia ASM1352R bridges
@@ -57,6 +69,11 @@ struct Reply {
     let cdb: [UInt8]
     let sense: [UInt8]
     let refused: Bool
+    /// 0 for ATA commands. For an NVMe command, which is three transfers to the bridge, the last
+    /// one attempted (1 command, 2 data, 3 bridge reply); the fields above describe that one.
+    let nvmePhase: UInt8
+    let nvmeReplyValid: Bool
+    let nvmeStatus: UInt16
     let data: [UInt8]
 
     init?(_ bytes: [UInt8]) {
@@ -69,19 +86,35 @@ struct Reply {
         cdb = Array(bytes[26..<42])
         sense = Array(bytes[42..<74])
         refused = bytes[74] != 0
+        nvmePhase = bytes[75]
+        nvmeReplyValid = bytes[76] != 0
+        nvmeStatus = bytes.le16(77)
         data = Array(bytes[80..<592])
     }
 
     /// kSCSIServiceResponse_TASK_COMPLETE with kSCSITaskStatus_GOOD.
-    var succeeded: Bool { !refused && sendResult == 0 && serviceResponse == 2 && taskStatus == 0 }
+    /// For an NVMe command, also the bridge's signed reply saying the drive reported success.
+    var succeeded: Bool {
+        guard !refused, sendResult == 0, serviceResponse == 2, taskStatus == 0 else { return false }
+        return nvmePhase == 0 || (nvmePhase == 3 && nvmeReplyValid && nvmeStatus == 0)
+    }
 
     /// One line for error messages.
     var failure: String {
         if refused {
             return "the driver's safety check refused the command (CDB " + cdb.hex + ")"
         }
+        let transport = sendResult == 0 && serviceResponse == 2 && taskStatus == 0
+        if nvmePhase == 3, transport {
+            return nvmeReplyValid ? String(format: "the drive answered with NVMe status 0x%x", nvmeStatus)
+                                  : "the bridge's reply did not carry its NVMe signature"
+        }
         var text = String(format: "UserSendCDB 0x%08x, service response %u, task status %u",
                           UInt32(bitPattern: sendResult), serviceResponse, taskStatus)
+        if nvmePhase != 0 {
+            let names = ["", "sending the command", "reading the data", "reading the bridge's reply"]
+            text = "transfer \(nvmePhase) of 3 (\(names[Int(min(nvmePhase, 3))])): " + text
+        }
         if senseValid {
             text += ", sense " + sense.prefix(22).hex
         }
@@ -126,10 +159,20 @@ final class SmartDisk {
     /// Which drive behind the bridge to read (USBSmartSlot in the driver): .host for the disk the
     /// Mac sees, or one member of a two-bay ASMedia ASM1352R. Only reads may name a member.
     var slot: MemberSlot = .host
+    /// True when the driver matched the bridge as a JMicron NVMe bridge (USBSmartBridge in the
+    /// matched personality, kUSBSmartBridgeKey in the driver). Such a disk takes only the two
+    /// NVMe commands; every other disk takes only the ATA ones.
+    let isNVMe: Bool
+    /// The disk's size as macOS sees it.
+    let mediaBytes: UInt64?
+    /// Called with each command and its reply (--debug).
+    var trace: ((SmartCommand, Reply) -> Void)?
 
-    init(bsdName: String, service: io_service_t) {
+    init(bsdName: String, service: io_service_t, mediaBytes: UInt64? = nil) {
         self.bsdName = bsdName
         self.service = service
+        self.mediaBytes = mediaBytes
+        isNVMe = (SmartDisk.property(service, "USBSmartBridge") as? String) == "jmicron-nvme"
     }
 
     deinit { IOObjectRelease(service) }
@@ -148,13 +191,14 @@ final class SmartDisk {
         }
         let media = IOServiceGetMatchingService(kIOMainPortDefault, matching)
         guard media != 0 else { throw DriverError.noSuchDisk(bsdName) }
+        let mediaBytes = (property(media, "Size") as? NSNumber)?.uint64Value
 
         var entry = media
         var classes: [String] = []
         while true {
             let className = IOObjectCopyClass(entry)?.takeRetainedValue() as String? ?? "?"
             if isDriver(entry) {
-                return SmartDisk(bsdName: bsdName, service: entry)
+                return SmartDisk(bsdName: bsdName, service: entry, mediaBytes: mediaBytes)
             }
             if className.contains("SCSI") || className.contains("USB") {
                 classes.append(className)
@@ -218,6 +262,7 @@ final class SmartDisk {
         let result = IOConnectCallStructMethod(connection, 0, input, input.count, &output, &outputSize)
         guard result == KERN_SUCCESS else { throw DriverError.callFailed(result) }
         guard outputSize >= Reply.size, let reply = Reply(output) else { throw DriverError.badReply }
+        trace?(command, reply)
         return reply
     }
 }

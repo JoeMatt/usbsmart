@@ -1,7 +1,7 @@
 //
 //  USBSmartDevice.iig
 //
-//  The disk driver for a SATA drive behind a USB bridge. The kernel half is Apple's
+//  The disk driver for a SATA (or, on JMicron bridges, NVMe) drive behind a USB bridge. The kernel half is Apple's
 //  IOUserSCSIPeripheralDeviceType00, which is the normal disk driver plus a door for custom
 //  commands; this half only uses that door to read SMART pages.
 //
@@ -29,6 +29,9 @@ public:
 
     // Runs one USBSmartCommand and fills the reply. Called by USBSmartUserClient.
     kern_return_t RunCommand(uint32_t command, uint32_t argument, USBSmartReply * reply) LOCALONLY;
+
+    // The NVMe half of RunCommand: one admin command as three transfers to a JMicron bridge.
+    kern_return_t RunNVMeCommand(uint32_t command, USBSmartReply * reply) LOCALONLY;
 
 protected:
     virtual kern_return_t UserDetermineDeviceCharacteristics(bool * result) override;

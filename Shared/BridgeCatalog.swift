@@ -6,8 +6,15 @@ struct BridgeDefinition: Identifiable {
     let vendor: Int
     let product: Int
     let verified: Bool
-    var id: String { String(format: "%04x:%04x", vendor, product) }
-    var status: String { verified ? "Verified on hardware" : "SAT candidate · untested on macOS" }
+    /// The bridge's firmware revision (USB bcdDevice) when the match needs it.
+    var revision: Int? = nil
+    /// True for an NVMe drive behind a JMicron bridge; false for plain SAT.
+    var nvme = false
+    var id: String { String(format: "%04x:%04x", vendor, product) + (revision.map { String(format: " rev %04x", $0) } ?? "") }
+    var status: String {
+        if verified { return "Verified on hardware" }
+        return nvme ? "NVMe candidate · untested with this driver" : "SAT candidate · untested on macOS"
+    }
 }
 
 let bridgeCatalog: [BridgeDefinition] = [
@@ -22,6 +29,8 @@ let bridgeCatalog: [BridgeDefinition] = [
     BridgeDefinition(name: "JMicron SATA bridge", vendor: 0x152d, product: 0x0580, verified: false),
     BridgeDefinition(name: "JMicron JMS561 (Sabrent SATA dock)", vendor: 0x152d, product: 0x1561, verified: true),
     BridgeDefinition(name: "JMicron JMS583 (SATA mode)", vendor: 0x152d, product: 0x0583, verified: true),
+    BridgeDefinition(name: "JMicron JMS583 NVMe (152d:0562, firmware 2.08)", vendor: 0x152d, product: 0x0562, verified: false, revision: 0x0208, nvme: true),
+    BridgeDefinition(name: "JMicron JMS583 NVMe", vendor: 0x152d, product: 0xa583, verified: false, nvme: true),
     BridgeDefinition(name: "LucidPort USB300", vendor: 0x1759, product: 0x5000, verified: false),
     BridgeDefinition(name: "LucidPort USB300", vendor: 0x1759, product: 0x5002, verified: false),
     BridgeDefinition(name: "LucidPort SATA bridge", vendor: 0x1759, product: 0x5100, verified: false),

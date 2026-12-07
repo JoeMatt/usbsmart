@@ -2,7 +2,11 @@
 """Generate exact USB bridge matches and the app's compatibility list.
 
 Run after editing bridges.json. --check fails if generated files have drifted.
-Only plain SAT bridges belong here; vendor commands and NVMe need other implementations.
+An entry is a plain SAT bridge unless it has "protocol": "jmicron-nvme" (an NVMe drive behind a
+JMicron bridge, the only other command set the driver has). Never give that protocol to an ID a
+SATA bridge also uses without a "bcdDevice" (four hex digits, the bridge's firmware revision)
+that tells them apart: a SATA bridge reads the NVMe framing as an ATA hardware reset. Other
+vendor commands need other implementations.
 """
 import argparse
 import copy
@@ -19,7 +23,10 @@ bridges = json.loads((root / 'bridges.json').read_text())['bridges']
 seen_ids, seen_keys = set(), set()
 for b in bridges:
     assert re.fullmatch('[0-9a-fA-F]{4}', b['vendor']) and re.fullmatch('[0-9a-fA-F]{4}', b['product']), 'Use exact 16-bit USB IDs'
-    ids = (int(b['vendor'], 16), int(b['product'], 16))
+    assert set(b) <= {'key', 'vendor', 'product', 'bcdDevice', 'protocol', 'name', 'verified'}, 'Unknown field'
+    assert b.get('protocol', 'jmicron-nvme') == 'jmicron-nvme', 'Unknown protocol'
+    assert 'bcdDevice' not in b or re.fullmatch('[0-9a-fA-F]{4}', b['bcdDevice']), 'Use a 16-bit bcdDevice'
+    ids = (int(b['vendor'], 16), int(b['product'], 16), b.get('bcdDevice', '').lower())
     assert ids not in seen_ids and b['key'] not in seen_keys, 'Duplicate bridge'
     assert ids[0] != 0 and ids[1] != 0, 'Zero USB ID'
     assert isinstance(b['verified'], bool)
@@ -34,7 +41,15 @@ assert template['Peripheral Device Type'] == 0
 personalities = {}
 for b in bridges:
     personality = copy.deepcopy(template)
-    personality['IOParentMatch'] = {'IOPropertyMatch': {'idVendor': int(b['vendor'], 16), 'idProduct': int(b['product'], 16)}}
+    match = {'idVendor': int(b['vendor'], 16), 'idProduct': int(b['product'], 16)}
+    if 'bcdDevice' in b:
+        match['bcdDevice'] = int(b['bcdDevice'], 16)
+    personality['IOParentMatch'] = {'IOPropertyMatch': match}
+    if 'protocol' in b:
+        # Tells the driver and the command which command set to use, and outranks a SAT
+        # personality for the same USB ID that has no firmware revision.
+        personality['USBSmartBridge'] = b['protocol']
+        personality['IOProbeScore'] = 2000
     personalities[b['key']] = personality
 info['IOKitPersonalities'] = personalities
 plist_output = plistlib.dumps(info, sort_keys=False)
@@ -47,14 +62,22 @@ struct BridgeDefinition: Identifiable {
     let vendor: Int
     let product: Int
     let verified: Bool
-    var id: String { String(format: "%04x:%04x", vendor, product) }
-    var status: String { verified ? "Verified on hardware" : "SAT candidate · untested on macOS" }
+    /// The bridge's firmware revision (USB bcdDevice) when the match needs it.
+    var revision: Int? = nil
+    /// True for an NVMe drive behind a JMicron bridge; false for plain SAT.
+    var nvme = false
+    var id: String { String(format: "%04x:%04x", vendor, product) + (revision.map { String(format: " rev %04x", $0) } ?? "") }
+    var status: String {
+        if verified { return "Verified on hardware" }
+        return nvme ? "NVMe candidate · untested with this driver" : "SAT candidate · untested on macOS"
+    }
 }
 
 let bridgeCatalog: [BridgeDefinition] = [
 '''
 for b in bridges:
-    swift += f'    BridgeDefinition(name: {json.dumps(b["name"])}, vendor: 0x{b["vendor"]}, product: 0x{b["product"]}, verified: {str(b["verified"]).lower()}),\n'
+    extra = (f', revision: 0x{b["bcdDevice"]}' if 'bcdDevice' in b else '') + (', nvme: true' if 'protocol' in b else '')
+    swift += f'    BridgeDefinition(name: {json.dumps(b["name"])}, vendor: 0x{b["vendor"]}, product: 0x{b["product"]}, verified: {str(b["verified"]).lower()}{extra}),\n'
 swift += ']\n'
 outputs = {path: plist_output, root / 'Shared/BridgeCatalog.swift': swift.encode()}
 for path, output in outputs.items():

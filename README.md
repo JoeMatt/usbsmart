@@ -50,6 +50,7 @@ Seagate ST8000DM004.
 | `--smartctl` hand-off | works with smartmontools 7.5 |
 | Additional SAT bridges | See the compatibility list in Driver Setup |
 | UAS bridges | not tried |
+| NVMe drives behind a JMicron JMS583 | built from a hardware report in [issue 1](https://github.com/JoeMatt/usbsmart/issues/1); not yet run with this driver. See NVMe drives below |
 
 ## How it works
 
@@ -105,6 +106,48 @@ usbsmart disk9 --selftest-status     # progress and the drive's self-test log
 `usbsmart --json` carries the same information per drive in `selfTest` (running, percent
 remaining, expected times, the log newest first, and the ATA error count) plus `rotation`.
 Starting a test needs driver 0.5.0 or later; status and logs work with older drivers.
+
+### NVMe drives (JMicron JMS583)
+
+An NVMe drive in a USB enclosure has no ATA commands, and each bridge maker tunnels NVMe
+commands its own way. The driver has one of those ways: JMicron's, the one smartmontools calls
+`sntjmicron`. For a disk matched as a JMicron NVMe bridge it can send two NVMe admin commands,
+both reads: Identify Controller, and Get Log Page for the 512-byte SMART / Health log. Each
+travels as three SCSI transfers with opcode `0xA1`. That opcode is below `0xC0`, so Apple's
+`UserSendCDB` passes it while the volume stays mounted; the ASMedia (`0xE6`) and Realtek
+(`0xE4`) framings would need the disk unmounted and are not implemented.
+
+```
+$ usbsmart disk14
+Model Number:     TESTNVME FIXTURE 2TB
+Serial Number:    NVMESERIAL0001
+Firmware Version: FW2
+Capacity:         2,000,398,934,016 bytes [2.00 TB]
+
+SMART overall-health self-assessment test result: PASSED
+
+SMART/Health Information (NVMe Log 0x02)
+Critical Warning:                   0x00
+Temperature:                        42 Celsius
+Available Spare:                    100%
+Percentage Used:                    3%
+Data Units Written:                 23437500 [12.00 TB]
+Power On Hours:                     8941
+...
+```
+
+The verdict is the drive's own critical warning: zero passes, any bit set fails. The app,
+`--json` (an `nvme` object in place of attributes) and `--metrics` (`usbsmart_nvme_*`) carry the
+same log. `--smartctl`, `--replay`, self-tests and `--member` are for SATA drives.
+
+A SATA bridge reads those same `0xA1` bytes as ATA PASS-THROUGH (12) asking for an ATA hardware
+reset. So the driver sends them only to a disk whose matched personality says
+`USBSmartBridge = jmicron-nvme`, and on such a disk it refuses the ATA commands. JMicron reuses
+USB IDs across SATA and NVMe products, so an NVMe entry in `bridges.json` for a shared ID must
+also name the bridge's firmware revision (`bcdDevice`). `152d:0562` is the JMS562 SATA bridge
+and, at revision `0208`, a JMS583 NVMe enclosure; only that revision is matched as NVMe. If
+yours is a JMS583 with another revision (`ioreg -p IOUSB -l | grep -e bcdDevice -e idProduct`),
+open an issue with it.
 
 One thing the driver does not change: macOS itself still mounts any volume it recognises on the
 disk, read-write, exactly as it does without this driver.
@@ -312,7 +355,7 @@ shared with the other apps that use [DriveLink](https://github.com/JoeMatt/drive
 `bridges.json` lists the exact USB bridge IDs.
 `scripts/generate-bridges.py` generates both the driver personalities in `Driver/Info.plist`
 and the compatibility list in the app. The driver code uses the same standard SAT commands
-for every match.
+for every match, except entries marked `"protocol": "jmicron-nvme"`.
 
 | USB IDs | Bridge family | Status with USBSmart |
 | --- | --- | --- |
@@ -322,6 +365,7 @@ for every match.
 | `152d:1561` | JMicron JMS561 (Sabrent SATA dock) | SMART reads verified on four bays |
 | `152d:0583` | JMicron JMS583 (SATA mode) | Verified on hardware |
 | `1759:5000`, `1759:5002`, `1759:5100` | LucidPort SATA | Untested candidates |
+| `152d:0562` revision `0208`, `152d:a583` | JMicron JMS583 NVMe | NVMe candidates; the first was read on hardware by a fork, neither yet with this driver |
 
 The catalog also includes exact USB IDs from a pinned
 [smartmontools bridge database snapshot](https://github.com/smartmontools/smartmontools/blob/3e35033664efd115a1ca523701f9f41a10b94b6b/drivedb/drivedb.h).
@@ -343,7 +387,8 @@ moving data over UAS.
 
 ## Limits
 
-- SATA drives only. NVMe-to-USB bridges use different commands.
+- SATA drives, plus NVMe drives behind a JMicron JMS583. Other NVMe-to-USB bridges (ASMedia,
+  Realtek) use commands that macOS only passes to an unmounted disk.
 - Drives with SMART switched off return no attributes; this tool will not switch it on.
 - Only the attribute names smartctl uses as generic defaults are built in. Vendors reuse some
   IDs with other meanings; `--smartctl` applies smartctl's per-drive database.
@@ -356,6 +401,7 @@ moving data over UAS.
 |---|---|
 | `Driver/` | The dext. `USBSmartDevice.*` is the disk driver subclass and the only place commands are built; `USBSmartUserClient.*` is the command's connection to it; `USBSmartShared.h` is the wire format between them |
 | `CLI/` | `usbsmart`. `Driver.swift` finds the driver and calls it, `Pages.swift` decodes the ATA pages, `main.swift` is arguments and output |
+| `Shared/` | Code the command and the app both use: reports, scans, and `NVMe.swift` for the NVMe health log |
 | `Host/` | The app that installs the driver |
 | `tests/` | A decoder check on made-up pages that needs no hardware: `tests/decoder.sh path/to/usbsmart` |
 | `project.yml` | XcodeGen spec. The `.xcodeproj` is generated and not committed |

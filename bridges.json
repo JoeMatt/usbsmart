@@ -12,6 +12,8 @@
     {"key":"JMicron0580","vendor":"152d","product":"0580","name":"JMicron SATA bridge","verified":false},
     {"key":"JMicron1561","vendor":"152d","product":"1561","name":"JMicron JMS561 (Sabrent SATA dock)","verified":true},
     {"key":"JMicron0583","vendor":"152d","product":"0583","name":"JMicron JMS583 (SATA mode)","verified":true},
+    {"key":"JMicronNVMe0562","vendor":"152d","product":"0562","bcdDevice":"0208","protocol":"jmicron-nvme","name":"JMicron JMS583 NVMe (152d:0562, firmware 2.08)","verified":false},
+    {"key":"JMicronNVMeA583","vendor":"152d","product":"a583","protocol":"jmicron-nvme","name":"JMicron JMS583 NVMe","verified":false},
     {"key":"LucidPort5000","vendor":"1759","product":"5000","name":"LucidPort USB300","verified":false},
     {"key":"LucidPort5002","vendor":"1759","product":"5002","name":"LucidPort USB300","verified":false},
     {"key":"LucidPort5100","vendor":"1759","product":"5100","name":"LucidPort SATA bridge","verified":false},

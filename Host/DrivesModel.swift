@@ -18,7 +18,9 @@ struct RemoteGroup: Identifiable {
 
 final class DrivesModel: ObservableObject {
     /// Which Macs the sidebar lists: "all", "local" or a Mac's id.
-    @Published var machineFilter = "all"
+    @Published var machineFilter = "all" {
+        didSet { selectVisibleDriveIfNeeded() }
+    }
     /// Filled in by `RemoteCoordinator`. Empty unless other Macs are paired.
     @Published var remote: [RemoteGroup] = []
     /// Called on the main thread after each local scan, so connected Macs can be told.
@@ -30,7 +32,10 @@ final class DrivesModel: ObservableObject {
     }
     /// Local drives first, then every other Mac's.
     var allDrives: [DriveReading] { drives + remote.flatMap(\.drives) }
-    func reading(_ id: String?) -> DriveReading? { id.flatMap { id in allDrives.first { $0.id == id } } }
+    func reading(_ id: String?) -> DriveReading? { id.flatMap { id in shownDrives.first { $0.id == id } } }
+    func selectVisibleDriveIfNeeded() {
+        if reading(selectedID) == nil { selectedID = shownDrives.first?.id }
+    }
     /// The history kept by the Mac the drive is plugged into.
     func history(for reading: DriveReading?) -> ScanHistory {
         guard let machine = historyMachine(for: reading) else { return history }
@@ -164,9 +169,7 @@ final class DrivesModel: ObservableObject {
                 }
                 self.drives = scan.readings
                 self.lastRefresh = scan.completedAt
-                if self.reading(self.selectedID) == nil {
-                    self.selectedID = self.shownDrives.first?.id
-                }
+                self.selectVisibleDriveIfNeeded()
                 self.isReading = false
                 self.onScan?()
             }

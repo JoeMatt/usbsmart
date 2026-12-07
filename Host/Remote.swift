@@ -168,8 +168,7 @@ final class RemoteCoordinator: ObservableObject {
             $0.isReading = scan.isReading
             $0.status = nil
         }
-        // Only a drive the sidebar lists, so the detail never shows one from a hidden Mac.
-        if model.reading(model.selectedID) == nil { model.selectedID = model.shownDrives.first?.id }
+        model.selectVisibleDriveIfNeeded()
     }
 }
 

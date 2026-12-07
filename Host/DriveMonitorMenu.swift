@@ -5,10 +5,11 @@ private enum MonitorStatus {
     case reading, waiting, empty, passed, attention, failed
 
     init(_ model: DrivesModel) {
-        if model.drives.contains(where: { $0.report?.verdict == .failed }) { self = .failed }
-        else if model.drives.contains(where: { $0.report?.verdict != .passed || $0.status == .partial }) { self = .attention }
+        let drives = model.allDrives
+        if drives.contains(where: { $0.report?.verdict == .failed }) { self = .failed }
+        else if drives.contains(where: { $0.report?.verdict != .passed || $0.status == .partial }) { self = .attention }
         else if model.isReading { self = .reading }
-        else if !model.drives.isEmpty { self = .passed }
+        else if !drives.isEmpty { self = .passed }
         else if model.lastRefresh != nil { self = .empty }
         else { self = .waiting }
     }
@@ -52,12 +53,13 @@ struct DriveMonitorMenu: View {
     var body: some View {
         Text(model.isSample ? "USBSmart · Sample data" : MonitorStatus(model).title)
 
-        ForEach(model.drives) { drive in
+        ForEach(model.allDrives) { drive in
             Button {
+                model.machineFilter = "all"
                 model.selectedID = drive.id
                 showWindow()
             } label: {
-                Text("\(drive.name) · \(verdict(for: drive))")
+                Text("\(drive.name) · \(verdict(for: drive))" + (drive.machineName.map { " · \($0)" } ?? ""))
             }
         }
 
@@ -67,7 +69,7 @@ struct DriveMonitorMenu: View {
         }
         Button("Open USBSmart", action: showWindow)
         SettingsLink { Text("Settings…") }
-        Button("Refresh SMART") { model.refresh() }
+        Button("Refresh SMART") { model.refreshAll() }
             .disabled(model.isReading || model.isSample)
         if !model.isSample {
             Toggle("Scan every 5 minutes", isOn: $model.automaticScans)

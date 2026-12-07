@@ -466,6 +466,11 @@ SMART overall-health: <span class="p">PASSED</span>
           <p>This dock does not pass along the drive's own one-word verdict, so PASSED or FAILED comes from comparing each number with its limit. smartctl does the same in that case.</p>
         </div></div>
         <div class="shell reveal" style="--d:.08s"><div class="core">
+          <span class="state warn"><i></i>Source build</span>
+          <h3>Drives on another Mac</h3>
+          <p>Build USBSmart from source on both Macs, then pair them in Settings → Other Macs. The app shows the drives docked on the other one, such as a headless Mac in a closet. A paired Mac can ask for the latest scan, the history and a new scan, nothing else. Remote access is off by default. The v0.5.1 download predates this feature. Testing with two physical Macs is still pending.</p>
+        </div></div>
+        <div class="shell reveal" style="--d:.08s"><div class="core">
           <span class="state warn"><i></i>Untested</span>
           <h3>Other docks</h3>
           <p>SMART reads work on the VIA Labs VL715 and all four bays of a Sabrent dock with the JMicron JMS561. Driver Setup lists 89 other bridge IDs to try.</p>
@@ -513,7 +518,7 @@ SMART overall-health: <span class="p">PASSED</span>
           <span class="eyebrow reveal">The suite</span>
           <h2 class="reveal" style="--d:.08s">Three Mac storage tools that work together.</h2>
         </div>
-        <p class="reveal" style="--d:.16s">Each one works alone. Installed together, Drive Manager shows SMART health from USBSmart and bay, alert and history data from Drobo DriverKit. Work is underway to use <a href="https://github.com/JoeMatt/drivelink"><u>DriveLink</u></a> to read drive health from a paired Mac on the local network.</p>
+        <p class="reveal" style="--d:.16s">Each one works alone. Installed together, Drive Manager shows SMART health from USBSmart and bay, alert and history data from Drobo DriverKit. USBSmart uses <a href="https://github.com/JoeMatt/drivelink"><u>DriveLink</u></a> to read drive health from a paired Mac on the local network.</p>
       </div>
       <div class="bento">
         <div class="shell reveal"><div class="core">

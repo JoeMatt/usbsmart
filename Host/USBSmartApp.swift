@@ -82,7 +82,14 @@ final class USBSmartAppDelegate: NSObject, NSApplicationDelegate {
 struct USBSmartApp: App {
     @NSApplicationDelegateAdaptor(USBSmartAppDelegate.self) private var appDelegate
     @StateObject private var model = ExtensionModel()
-    @StateObject private var drives = DrivesModel()
+    @StateObject private var drives: DrivesModel
+    @StateObject private var remote: RemoteCoordinator
+
+    init() {
+        let drives = DrivesModel()
+        _drives = StateObject(wrappedValue: drives)
+        _remote = StateObject(wrappedValue: RemoteCoordinator(model: drives))
+    }
 
     var body: some Scene {
         Window("USBSmart", id: driveMonitorWindowID) {
@@ -95,7 +102,7 @@ struct USBSmartApp: App {
         .defaultSize(width: 1120, height: 760)
 
         Settings {
-            DriverSettingsView(extensionModel: model)
+            DriverSettingsView(extensionModel: model, remote: remote)
         }
 
         MenuBarExtra {

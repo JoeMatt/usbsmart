@@ -10,7 +10,7 @@ struct ScanHistory: Codable {
         var changed = false
         for reading in readings {
             guard let snapshot = reading.snapshot, let id = snapshot.driveId,
-                  !snapshot.attributes.isEmpty else { continue }
+                  !snapshot.attributes.isEmpty || snapshot.nvme != nil else { continue }
             let previous = drives[id] ?? []
             drives[id] = Array(([snapshot] + previous).prefix(Self.scansPerDrive))
             changed = true
@@ -59,6 +59,11 @@ struct ScanChange: Identifiable {
                 if let old = old.threshold, let new = new.threshold {
                     add("\(id)-threshold", "\(name) · threshold", String(old), String(new))
                 }
+            }
+        }
+        if let old = previous.nvme, let new = current.nvme {
+            for (before, after) in zip(old.rows, new.rows) {
+                add("nvme-" + after.id, after.name, before.value, after.value)
             }
         }
         return result

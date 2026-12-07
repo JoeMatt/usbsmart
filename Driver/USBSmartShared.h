@@ -11,11 +11,12 @@
 
 #include <stdint.h>
 
-// The complete list of things the driver can be asked to do. Five read from the drive. The
+// The complete list of things the driver can be asked to do. Five read from a SATA drive. The
 // sixth asks the drive to run (or stop) one of its own built-in self-tests in the background,
-// which reads the drive's surface and never writes user data. There is no command here that
-// writes, changes a setting or touches firmware, and the driver refuses to send anything else
-// (see USBSmartDevice::IsAllowedCDB).
+// which reads the drive's surface and never writes user data. The last two read from an NVMe
+// drive behind a JMicron bridge. There is no command here that writes, changes a setting or
+// touches firmware, and the driver refuses to send anything else (see IsAllowedCDB and
+// IsAllowedNVMePayload in USBSmartDevice.cpp).
 enum USBSmartCommand : uint32_t
 {
     kUSBSmartIdentify       = 0,    // IDENTIFY DEVICE (ECh)
@@ -25,7 +26,19 @@ enum USBSmartCommand : uint32_t
     kUSBSmartReadLog        = 4,    // SMART READ LOG (B0h / D5h), argument = log address, 1 sector
     kUSBSmartSelfTest       = 5,    // SMART EXECUTE OFF-LINE IMMEDIATE (B0h / D4h), no data,
                                     // argument = USBSmartSelfTest
+
+    // NVMe drives behind a JMicron USB bridge (JMS583 family). Accepted only when the matched
+    // personality carries kUSBSmartBridgeKey = kUSBSmartBridgeJMicronNVMe, and on such a bridge
+    // the ATA commands above are refused: each framing does harm or nothing on the other kind.
+    kUSBSmartNVMeIdentify   = 6,    // Identify Controller (admin 06h, CNS 1): the first 512 of
+                                    // its 4096 bytes are returned
+    kUSBSmartNVMeSmartLog   = 7,    // Get Log Page (admin 02h), SMART / Health log (02h), 512 bytes
 };
+
+// Personality key in Driver/Info.plist naming the command set a bridge speaks. Absent means
+// plain SAT. The driver reads it at start; `usbsmart` reads the same key from the registry.
+#define kUSBSmartBridgeKey              "USBSmartBridge"
+#define kUSBSmartBridgeJMicronNVMe      "jmicron-nvme"
 
 // The only subcommands kUSBSmartSelfTest accepts: the off-line (background) tests and abort.
 // The captive forms (81h-84h) hold the drive busy and are refused.
@@ -78,7 +91,13 @@ struct USBSmartReply
     uint8_t  cdb[16];                       //  26  the exact command sent (or refused)
     uint8_t  sense[kUSBSmartSenseSize];     //  42
     uint8_t  refused;                       //  74  1 if the driver's own check rejected the CDB
-    uint8_t  reserved[5];                   //  75
+    // The NVMe commands are three SCSI transfers each (command out, data in, bridge reply in).
+    // The status fields above then describe the last transfer attempted.
+    uint8_t  nvmePhase;                     //  75  0 for ATA commands; else the last transfer
+                                            //      attempted: 1 command, 2 data, 3 bridge reply
+    uint8_t  nvmeReplyValid;                //  76  1 if the bridge's reply carried its signature
+    uint8_t  nvmeStatus[2];                 //  77  NVMe status field (little-endian), 0 = success
+    uint8_t  reserved;                      //  79
     uint8_t  data[kUSBSmartDataSize];       //  80
 };
 

@@ -18,6 +18,21 @@
 //  data. The self-test command is limited to the background short, extended and conveyance
 //  tests and abort; they read the surface and write no user data. Captive tests are refused.
 //
+//  One bridge family holds an NVMe drive instead: JMicron's USB-to-NVMe bridges (JMS583). For a
+//  disk matched by a personality that says so, the list is these two NVMe admin commands, both
+//  reads, and the ATA commands above are refused:
+//
+//      NVMe admin command       opcode   arguments               data
+//      Identify Controller      06h      CNS 1                   4096 bytes in
+//      Get Log Page             02h      SMART / Health (02h)    512 bytes in
+//
+//  The bridge takes an NVMe command as three SCSI transfers, each a 12-byte CDB with opcode A1h
+//  (the framing smartmontools calls sntjmicron): 512 bytes out holding the NVMe command, the
+//  command's data in, then 512 bytes in holding the bridge's reply. IsAllowedNVMePayload checks
+//  the command word by word and IsAllowedJMicronCDB checks each CDB before it is sent. A1h is
+//  ATA PASS-THROUGH (12) to a SATA bridge, where these bytes would ask for an ATA hardware
+//  reset, which is why the NVMe commands are refused unless the personality names the bridge.
+//
 //  Normal disk I/O does not pass through this file. The kernel half of the class
 //  (IOUserSCSIPeripheralDeviceType00) is Apple's ordinary disk driver and handles it alone.
 //
@@ -27,6 +42,7 @@
 #include <DriverKit/DriverKit.h>
 #include <DriverKit/IOLib.h>
 #include <DriverKit/IOUserClient.h>
+#include <DriverKit/OSCollections.h>
 
 #include "USBSmartDevice.h"
 
@@ -66,9 +82,32 @@ enum
     kSmartLBAHigh           = 0xC2,
 };
 
+// JMicron NVMe framing (smartmontools scsinvme.cpp, sntjmicron_device::nvme_pass_through).
+enum
+{
+    kJMicronOpcode          = 0xA1,
+    kJMicronCommandOut      = 0x80, // admin command, NVMe command payload follows
+    kJMicronDataIn          = 0x82, // admin command, data from the drive
+    kJMicronReplyIn         = 0x8F, // admin command, the bridge's reply
+    kJMicronPayloadSize     = 512,
+    kJMicronSignature       = 0x454D564E,   // "NVME" as a little-endian word
+
+    kNVMeIdentify           = 0x06,
+    kNVMeGetLogPage         = 0x02,
+    kNVMeIdentifyController = 0x00000001,   // CDW10: CNS 1
+    kNVMeSmartLog512        = 0x007F0002,   // CDW10: 128 dwords of log 02h
+    kNVMeAllNamespaces      = 0xFFFFFFFF,
+    kNVMeIdentifySize       = 4096,
+
+    kTaskComplete           = 2,    // kSCSIServiceResponse_TASK_COMPLETE
+    kTaskGood               = 0,    // kSCSITaskStatus_GOOD
+};
+
 struct USBSmartDevice_IVars
 {
     uint32_t commandsSent;
+    bool     nvmeBridge;    // the matched personality names a JMicron NVMe bridge
+    IOLock * nvmeLock;      // keeps one NVMe command's three transfers together
 };
 
 bool
@@ -78,12 +117,19 @@ USBSmartDevice::init()
         return false;
     }
     ivars = IONewZero(USBSmartDevice_IVars, 1);
-    return ivars != nullptr;
+    if (ivars == nullptr) {
+        return false;
+    }
+    ivars->nvmeLock = IOLockAlloc();
+    return ivars->nvmeLock != nullptr;
 }
 
 void
 USBSmartDevice::free()
 {
+    if (ivars != nullptr && ivars->nvmeLock != nullptr) {
+        IOLockFree(ivars->nvmeLock);
+    }
     IOSafeDeleteNULL(ivars, USBSmartDevice_IVars, 1);
     super::free();
 }
@@ -93,7 +139,17 @@ IMPL(USBSmartDevice, Start)
 {
     // The kernel half does all the disk bring-up. Nothing is sent to the drive from here.
     kern_return_t ret = Start(provider, SUPERDISPATCH);
-    Log("Start -> 0x%x", ret);
+    if (ret == kIOReturnSuccess) {
+        // Which command set this bridge speaks comes from the personality that matched it.
+        OSDictionary * properties = nullptr;
+        if (CopyProperties(&properties) == kIOReturnSuccess && properties != nullptr) {
+            OSString * bridge = OSDynamicCast(OSString, properties->getObject(kUSBSmartBridgeKey));
+            ivars->nvmeBridge = bridge != nullptr &&
+                                strcmp(bridge->getCStringNoCopy(), kUSBSmartBridgeJMicronNVMe) == 0;
+        }
+        OSSafeReleaseNULL(properties);
+    }
+    Log("Start -> 0x%x, %{public}s bridge", ret, ivars->nvmeBridge ? "JMicron NVMe" : "SAT");
     return ret;
 }
 
@@ -130,8 +186,8 @@ IMPL(USBSmartDevice, NewUserClient)
 }
 
 // The last check before a command leaves the driver. `cdb` is what will be sent; `command` and
-// `argument` are what was asked for. Returns true only for the five read-only commands in the
-// table at the top of this file.
+// `argument` are what was asked for. Returns true only for the ATA commands in the table at the
+// top of this file.
 static bool
 IsAllowedSelfTest(uint32_t argument)
 {
@@ -203,6 +259,188 @@ IsAllowedCDB(const uint8_t * cdb, uint32_t command, uint32_t argument, uint32_t 
     }
 }
 
+static uint32_t
+Word(const uint8_t * bytes, unsigned index)
+{
+    const uint8_t * p = bytes + index * 4;
+    return (uint32_t) p[0] | (uint32_t) p[1] << 8 | (uint32_t) p[2] << 16 | (uint32_t) p[3] << 24;
+}
+
+static void
+SetWord(uint8_t * bytes, unsigned index, uint32_t value)
+{
+    uint8_t * p = bytes + index * 4;
+    p[0] = (uint8_t) value;
+    p[1] = (uint8_t) (value >> 8);
+    p[2] = (uint8_t) (value >> 16);
+    p[3] = (uint8_t) (value >> 24);
+}
+
+// The 512 bytes sent to the bridge as an NVMe command. Only two exact commands pass: Identify
+// Controller and Get Log Page for 512 bytes of the SMART / Health log. Every other word,
+// including the rest of CDW0 and CDW11-15, must be zero.
+static bool
+IsAllowedNVMePayload(const uint8_t * payload, uint32_t command)
+{
+    uint32_t opcode, nsid, cdw10;
+    switch (command) {
+        case kUSBSmartNVMeIdentify:
+            opcode = kNVMeIdentify; nsid = 0; cdw10 = kNVMeIdentifyController;
+            break;
+        case kUSBSmartNVMeSmartLog:
+            opcode = kNVMeGetLogPage; nsid = kNVMeAllNamespaces; cdw10 = kNVMeSmartLog512;
+            break;
+        default:
+            return false;
+    }
+    for (unsigned index = 0; index < kJMicronPayloadSize / 4; index++) {
+        uint32_t expected = 0;
+        switch (index) {
+            case 0:     expected = kJMicronSignature; break;
+            case 2:     expected = opcode; break;
+            case 3:     expected = nsid; break;
+            case 12:    expected = cdw10; break;
+            default:    break;
+        }
+        if (Word(payload, index) != expected) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// One of the three transfers: A1h, the phase, zero, a 24-bit big-endian length, zeros.
+static bool
+IsAllowedJMicronCDB(const uint8_t * cdb, uint8_t phase, uint32_t length)
+{
+    if (phase != kJMicronCommandOut && phase != kJMicronDataIn && phase != kJMicronReplyIn) {
+        return false;
+    }
+    if (phase != kJMicronDataIn && length != kJMicronPayloadSize) {
+        return false;
+    }
+    if (length != kJMicronPayloadSize && length != kNVMeIdentifySize) {
+        return false;
+    }
+    if (cdb[0] != kJMicronOpcode || cdb[1] != phase || cdb[2] != 0 ||
+        cdb[3] != (uint8_t) (length >> 16) || cdb[4] != (uint8_t) (length >> 8) || cdb[5] != (uint8_t) length) {
+        return false;
+    }
+    for (unsigned index = 6; index < 16; index++) {
+        if (cdb[index] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+kern_return_t
+USBSmartDevice::RunNVMeCommand(uint32_t command, USBSmartReply * reply)
+{
+    const uint32_t dataSize = command == kUSBSmartNVMeIdentify ? kNVMeIdentifySize : kJMicronPayloadSize;
+    uint8_t * payload = IONewZero(uint8_t, kJMicronPayloadSize);
+    uint8_t * data = IONewZero(uint8_t, kNVMeIdentifySize);
+    uint8_t * answer = IONewZero(uint8_t, kJMicronPayloadSize);
+    uint8_t * sense = IONewZero(uint8_t, kUSBSmartSenseSize);
+    kern_return_t result = kIOReturnSuccess;
+    if (payload == nullptr || data == nullptr || answer == nullptr || sense == nullptr) {
+        result = kIOReturnNoMemory;
+    } else {
+        SetWord(payload, 0, kJMicronSignature);
+        SetWord(payload, 2, command == kUSBSmartNVMeIdentify ? kNVMeIdentify : kNVMeGetLogPage);
+        SetWord(payload, 3, command == kUSBSmartNVMeIdentify ? 0 : kNVMeAllNamespaces);
+        SetWord(payload, 12, command == kUSBSmartNVMeIdentify ? kNVMeIdentifyController : kNVMeSmartLog512);
+
+        struct Transfer { uint8_t phase; uint8_t * buffer; uint32_t length; bool out; };
+        const Transfer transfers[3] = {
+            { kJMicronCommandOut, payload, kJMicronPayloadSize, true },
+            { kJMicronDataIn, data, dataSize, false },
+            { kJMicronReplyIn, answer, kJMicronPayloadSize, false },
+        };
+        bool complete = IsAllowedNVMePayload(payload, command);
+        if (!complete) {
+            reply->refused = 1;
+        }
+        uint64_t dataBytes = 0;
+        uint64_t answerBytes = 0;
+
+        // Another client's command between two of these transfers would get this one's data.
+        IOLockLock(ivars->nvmeLock);
+        for (unsigned index = 0; complete && index < 3; index++) {
+            const Transfer & transfer = transfers[index];
+            SCSIType00OutParameters request = {};
+            SCSIType00InParameters  response = {};
+            // Apple's helper fills in the buffer, sense, timeout and logical unit fields the way
+            // UserSendCDB wants them for a 512-byte read. The command and direction are replaced.
+            memset(sense, 0, kUSBSmartSenseSize);
+            if (!SMART_Read_Data(&request, kUSBSmartDataSize, (UInt64) (uintptr_t) transfer.buffer,
+                                 &response, (UInt64) (uintptr_t) sense)) {
+                result = kIOReturnUnsupported;
+                break;
+            }
+            memset(request.fCommandDescriptorBlock, 0, sizeof(request.fCommandDescriptorBlock));
+            request.fCommandDescriptorBlock[0] = kJMicronOpcode;
+            request.fCommandDescriptorBlock[1] = transfer.phase;
+            request.fCommandDescriptorBlock[3] = (uint8_t) (transfer.length >> 16);
+            request.fCommandDescriptorBlock[4] = (uint8_t) (transfer.length >> 8);
+            request.fCommandDescriptorBlock[5] = (uint8_t) transfer.length;
+            request.fRequestedByteCountOfTransfer = transfer.length;
+            if (transfer.out) {
+                request.fDataTransferDirection = kSCSIDataTransfer_FromInitiatorToTarget;
+                request.fBufferDirection = kIOMemoryDirectionOut;
+            }
+
+            reply->nvmePhase = (uint8_t) (index + 1);
+            memcpy(reply->cdb, request.fCommandDescriptorBlock, sizeof(reply->cdb));
+            reply->senseLength = request.fSenseLengthRequested;
+            if (!IsAllowedJMicronCDB(reply->cdb, transfer.phase, transfer.length) ||
+                request.fSenseLengthRequested > kUSBSmartSenseSize) {
+                reply->refused = 1;
+                complete = false;
+                break;
+            }
+            reply->sendResult = UserSendCDB(request, &response);
+            ivars->commandsSent += 1;
+            reply->taskStatus = (uint32_t) response.fCompletionStatus;
+            reply->serviceResponse = (uint32_t) response.fServiceResponse;
+            reply->realizedBytes = response.fRealizedByteCountOfTransfer;
+            reply->senseValid = response.fSenseDataValid ? 1 : 0;
+            memcpy(reply->sense, sense, kUSBSmartSenseSize);
+            if (index == 1) {
+                dataBytes = response.fRealizedByteCountOfTransfer;
+            } else if (index == 2) {
+                answerBytes = response.fRealizedByteCountOfTransfer;
+            }
+            complete = reply->sendResult == kIOReturnSuccess && reply->serviceResponse == kTaskComplete &&
+                       reply->taskStatus == kTaskGood;
+        }
+        IOLockUnlock(ivars->nvmeLock);
+
+        if (reply->refused) {
+            Log("refused NVMe command %u at transfer %u", command, reply->nvmePhase);
+        } else if (result == kIOReturnSuccess && complete) {
+            // All three transfers went through. The data counts only if the bridge's reply
+            // arrived whole (a short one would leave the status word at its zeroed "success"),
+            // carries its signature, and the drive reported success.
+            reply->realizedBytes = dataBytes;
+            if (answerBytes == kJMicronPayloadSize && Word(answer, 0) == kJMicronSignature) {
+                const uint32_t status = Word(answer, 5) >> 17;
+                reply->nvmeReplyValid = 1;
+                reply->nvmeStatus[0] = (uint8_t) status;
+                reply->nvmeStatus[1] = (uint8_t) (status >> 8);
+                if (status == 0) {
+                    memcpy(reply->data, data, kUSBSmartDataSize);
+                }
+            }
+        }
+    }
+    IOSafeDeleteNULL(payload, uint8_t, kJMicronPayloadSize);
+    IOSafeDeleteNULL(data, uint8_t, kNVMeIdentifySize);
+    IOSafeDeleteNULL(answer, uint8_t, kJMicronPayloadSize);
+    IOSafeDeleteNULL(sense, uint8_t, kUSBSmartSenseSize);
+    return result;
+}
+
 kern_return_t
 USBSmartDevice::RunCommand(uint32_t command, uint32_t argument, USBSmartReply * reply)
 {
@@ -211,6 +449,17 @@ USBSmartDevice::RunCommand(uint32_t command, uint32_t argument, USBSmartReply * 
     }
     memset(reply, 0, sizeof(*reply));
     reply->version = kUSBSmartReplyVersion;
+    if (command == kUSBSmartNVMeIdentify || command == kUSBSmartNVMeSmartLog) {
+        // No slot, no argument, and only on a bridge the personality names.
+        if (argument != 0) {
+            return kIOReturnBadArgument;
+        }
+        return ivars->nvmeBridge ? RunNVMeCommand(command, reply) : kIOReturnUnsupported;
+    }
+    if (ivars->nvmeBridge) {
+        // An NVMe drive has no ATA commands to answer.
+        return kIOReturnUnsupported;
+    }
     // Split off the member slot (bits 8-15). Any other high bit, an unknown slot, or a slot on a
     // command that isn't one of the four reads is refused before anything is built.
     const uint32_t slot = (command >> kUSBSmartSlotShift) & 0xFFu;

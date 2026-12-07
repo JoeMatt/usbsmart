@@ -12,6 +12,12 @@ struct DrivePages: Codable, Equatable {
     var warnings: [String]
     var selfTestLog: Data?
     var errorLog: Data?
+    /// An NVMe drive instead: `identify` is empty (so a version without NVMe support declines the
+    /// report), and these hold the first 512 bytes of Identify Controller, the SMART / Health
+    /// log, and the disk's size.
+    var nvmeIdentify: Data? = nil
+    var nvmeLog: Data? = nil
+    var capacityBytes: UInt64? = nil
 }
 
 /// A value snapshot. No IOKit handles escape the background reader.
@@ -23,6 +29,32 @@ struct DriveReport {
     let warnings: [String]
     /// Self-test state and history. Nil when the drive returned no SMART data page.
     let selfTest: SelfTestInfo?
+    /// The health log of an NVMe drive. Nil for a SATA drive, or when the log was not returned.
+    let nvme: NVMeHealth?
+
+    /// An NVMe drive. Either page may be missing; the verdict needs the log.
+    init(nvmeIdentify: [UInt8]?, nvmeLog: [UInt8]?, capacityBytes: UInt64?, warnings: [String] = []) {
+        precondition(nvmeIdentify == nil || nvmeIdentify?.count == 512)
+        precondition(nvmeLog == nil || nvmeLog?.count == 512)
+        nvme = nvmeLog.flatMap { NVMeHealth(log: $0) }
+        identity = Identity(nvmeController: nvmeIdentify, capacityBytes: capacityBytes)
+        table = nil
+        selfTest = nil
+        self.warnings = warnings
+        var healthDetail: String?
+        if let nvme {
+            health = nvme.criticalWarning == 0 ? .passed : .failed
+        } else {
+            let why = nvmeLog == nil ? "The drive's health log was not returned." : "The bridge returned an empty health log."
+            health = .unknown(why)
+            healthDetail = why
+        }
+        pages = DrivePages(identify: Data(), data: nil, thresholds: nil,
+                           health: nvme.map { $0.criticalWarning == 0 ? "passed" : "failed" } ?? "unknown",
+                           healthDetail: healthDetail, warnings: warnings, selfTestLog: nil, errorLog: nil,
+                           nvmeIdentify: nvmeIdentify.map { Data($0) }, nvmeLog: nvmeLog.map { Data($0) },
+                           capacityBytes: capacityBytes)
+    }
 
     init(identify: [UInt8], data: [UInt8]?, thresholds: [UInt8]?, health: Health,
          warnings: [String] = [], selfTestLog: [UInt8]? = nil, errorLog: [UInt8]? = nil) {
@@ -44,6 +76,7 @@ struct DriveReport {
         self.health = health
         self.warnings = warnings
         selfTest = data.map { SelfTestInfo(data: $0, selfTestLog: selfTestLog, errorLog: errorLog) }
+        nvme = nil
     }
 
     /// Decodes pages received from another Mac. Nil if any page is not the 512 bytes the
@@ -52,6 +85,11 @@ struct DriveReport {
         func page(_ data: Data?) -> [UInt8]?? {
             guard let data else { return .some(nil) }
             return data.count == 512 ? .some(Array(data)) : nil
+        }
+        if pages.nvmeIdentify != nil || pages.nvmeLog != nil {
+            guard let identify = page(pages.nvmeIdentify), let log = page(pages.nvmeLog) else { return nil }
+            self.init(nvmeIdentify: identify, nvmeLog: log, capacityBytes: pages.capacityBytes, warnings: pages.warnings)
+            return
         }
         guard pages.identify.count == 512, let data = page(pages.data), let thresholds = page(pages.thresholds),
               let selfTestLog = page(pages.selfTestLog), let errorLog = page(pages.errorLog) else { return nil }
@@ -65,7 +103,35 @@ struct DriveReport {
                   warnings: pages.warnings, selfTestLog: selfTestLog, errorLog: errorLog)
     }
 
+    /// An NVMe drive behind a JMicron bridge: Identify Controller and the SMART / Health log.
+    private static func readNVMe(_ disk: SmartDisk) throws -> DriveReport {
+        var warnings: [String] = []
+        var failures: [String] = []
+        func page(_ command: SmartCommand, label: String) -> [UInt8]? {
+            do {
+                let reply = try disk.run(command)
+                guard reply.succeeded, reply.realizedBytes == command.transferBytes else {
+                    failures.append(reply.succeeded ? "The bridge returned an incomplete page." : reply.failure)
+                    warnings.append("\(label) could not be read. " + failures.last!)
+                    return nil
+                }
+                return reply.data
+            } catch {
+                failures.append(String(describing: error))
+                warnings.append("\(label) could not be read. \(error)")
+                return nil
+            }
+        }
+        let log = page(.nvmeSmartLog, label: "The NVMe health log")
+        let identify = page(.nvmeIdentify, label: "The drive's identity")
+        guard log != nil || identify != nil else {
+            throw ReadError("Could not read the NVMe drive. " + failures[0])
+        }
+        return DriveReport(nvmeIdentify: identify, nvmeLog: log, capacityBytes: disk.mediaBytes, warnings: warnings)
+    }
+
     static func read(_ disk: SmartDisk) throws -> DriveReport {
+        if disk.isNVMe { return try readNVMe(disk) }
         let identify = try disk.run(.identify)
         guard identify.succeeded, identify.realizedBytes == 512 else {
             throw ReadError("Could not read the drive's identity. " +
@@ -104,6 +170,11 @@ struct DriveReport {
     enum Verdict: String { case passed = "Passed", failed = "Failed", unknown = "Unknown" }
 
     var verdict: Verdict {
+        if identity.isNVMe {
+            // The drive's own verdict is its critical warning, as smartctl reads it.
+            guard let nvme else { return .unknown }
+            return nvme.criticalWarning == 0 ? .passed : .failed
+        }
         if case .failed = health { return .failed }
         // Never infer a pass from corrupt pages, an empty table or absent thresholds.
         if let table, table.dataChecksumValid, table.thresholdChecksumValid == true,
@@ -117,6 +188,13 @@ struct DriveReport {
     }
 
     var verdictDetail: String {
+        if identity.isNVMe {
+            guard let nvme else { return "There is not enough valid SMART data to judge this drive's health." }
+            return nvme.criticalWarning == 0
+                ? "The drive reports no critical warning. SMART cannot predict every failure."
+                : "The drive reports a critical warning: " + nvme.criticalWarnings.joined(separator: "; ")
+                    + ". Copy important data to another drive."
+        }
         switch (verdict, health) {
         case (.failed, .failed):
             return "The drive reports a failure. Copy important data to another drive."
@@ -139,7 +217,10 @@ struct DriveReport {
 
     var issues: [String] {
         var result = warnings
-        if let table {
+        if identity.isNVMe {
+            // A log that was read but came back empty has no warning from the read itself.
+            if nvme == nil, pages.nvmeLog != nil { result.append("The bridge returned an empty health log.") }
+        } else if let table {
             if !table.dataChecksumValid { result.append("The attribute page has an invalid checksum. Its values may be corrupt.") }
             if table.thresholdChecksumValid == false { result.append("The threshold page has an invalid checksum. Its values may be corrupt.") }
             if table.attributes.isEmpty { result.append("The drive returned an empty attribute table.") }
@@ -153,6 +234,16 @@ struct DriveReport {
     }
 
     var concerns: [String] {
+        if let nvme {
+            var result: [String] = []
+            if nvme.mediaErrors > 0 {
+                result.append("Media and Data Integrity Errors: \(nvme.mediaErrors) — data the drive could not read back correctly")
+            }
+            if nvme.percentageUsed >= 100 {
+                result.append("Percentage Used: \(nvme.percentageUsed)% — the drive has passed its rated endurance")
+            }
+            return result
+        }
         guard let table, table.dataChecksumValid else { return [] }
         return table.attributes.compactMap { attribute in
             guard let meaning = countersToWatch[attribute.id] else { return nil }
@@ -163,6 +254,14 @@ struct DriveReport {
     }
 
     func metric(_ id: UInt8) -> String? {
+        if let nvme {
+            // The two ATA attributes with a direct NVMe counterpart.
+            switch id {
+            case 194: return nvme.temperatureCelsius.map(String.init)
+            case 9: return String(nvme.powerOnHours)
+            default: return nil
+            }
+        }
         guard let table, table.dataChecksumValid else { return nil }
         return table.attributes.first(where: { $0.id == id })?.rawText
     }

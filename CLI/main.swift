@@ -1,7 +1,8 @@
 //
 //  main.swift
 //
-//  usbsmart: SMART data for SATA drives in USB docks, read through the USBSmart driver.
+//  usbsmart: SMART data for SATA drives in USB docks, and NVMe drives behind JMicron bridges,
+//  read through the USBSmart driver.
 //
 
 import DriveLink
@@ -45,6 +46,9 @@ let usage = """
                                        show this Mac's drives; `usbsmart remote` lists the forms
 
     <disk> is a BSD name such as disk9 or /dev/disk9.
+
+    An NVMe drive behind a JMicron JMS583 bridge gets its own report (identity and the NVMe
+    health log). For it, only --raw, --save, --decode, --debug, --json and --metrics apply.
 
     exit status: 0 success, 1 error, 2 usage, 4 the drive reports failure (its own verdict,
     or an attribute at or below its threshold). --metrics returns 0 when it emits metrics,
@@ -306,6 +310,74 @@ func runSmartctl(_ capture: Capture, options: [String]) -> Int32 {
     return process.terminationStatus
 }
 
+// MARK: NVMe
+
+func printNVMeReport(source: String, report: DriveReport) {
+    let identity = report.identity
+    print("usbsmart \(toolVersion): \(source)")
+    print("")
+    print("Model Number:     \(identity.model)")
+    print("Serial Number:    \(identity.serial)")
+    print("Firmware Version: \(identity.firmware)")
+    if identity.capacityBytes > 0 { print("Capacity:         \(identity.capacityText)") }
+    print("")
+    switch report.verdict {
+    case .passed:
+        print("SMART overall-health self-assessment test result: PASSED")
+    case .failed:
+        print("SMART overall-health self-assessment test result: FAILED!")
+        print(report.verdictDetail)
+    case .unknown:
+        print("SMART overall-health: UNKNOWN (\(report.verdictDetail))")
+    }
+    report.issues.forEach { print("Warning: " + $0) }
+    guard let nvme = report.nvme else { return }
+    print("")
+    print("SMART/Health Information (NVMe Log 0x02)")
+    for row in nvme.rows {
+        print((row.name + ":").padding(toLength: 36, withPad: " ", startingAt: 0) + row.value)
+    }
+    if !report.concerns.isEmpty {
+        print("")
+        print("Worth a look:")
+        report.concerns.forEach { print("  " + $0) }
+    }
+}
+
+/// The NVMe counterpart of everything after a Capture: save, print, exit.
+func finishNVMe(source: String, report: DriveReport) -> Never {
+    if let saveDirectory {
+        do {
+            try FileManager.default.createDirectory(atPath: saveDirectory, withIntermediateDirectories: true)
+            func write(_ name: String, _ data: Data?) throws {
+                if let data { try data.write(to: URL(fileURLWithPath: saveDirectory + "/" + name)) }
+            }
+            try write("nvme-identify.bin", report.pages.nvmeIdentify)
+            try write("nvme-smart-log.bin", report.pages.nvmeLog)
+            try write("capacity.txt", report.pages.capacityBytes.map { Data("\($0)\n".utf8) })
+            note("pages written to \(saveDirectory)")
+        } catch {
+            fail("Could not write to \(saveDirectory): \(error.localizedDescription)")
+        }
+    }
+    if wantRaw {
+        if let page = report.pages.nvmeIdentify { print("NVMe IDENTIFY CONTROLLER (first 512 bytes)\n" + hexDump(Array(page))) }
+        if let page = report.pages.nvmeLog { print("\nNVMe SMART / HEALTH LOG\n" + hexDump(Array(page))) }
+    } else {
+        printNVMeReport(source: source, report: report)
+    }
+    exit(report.verdict == .failed ? 4 : 0)
+}
+
+/// What an NVMe drive can't do here, as a usage error.
+func requireNVMeOptions() {
+    guard smartctlOptions == nil, !wantReplay, selfTestName == nil, !wantSelfTestStatus,
+          !wantMembers, memberValue == nil else {
+        fail("This is an NVMe drive. --smartctl, --replay, --selftest, --selftest-status, --members and "
+             + "--member are for SATA drives.", status: 2)
+    }
+}
+
 // MARK: Self-tests
 
 func printSelfTest(_ report: DriveReport) {
@@ -512,10 +584,38 @@ let capture: Capture
 if let decodeDirectory {
     guard arguments.isEmpty else { fail("--decode takes the place of a disk name.\n\n" + usage, status: 2) }
     guard selfTestName == nil else { fail("--selftest needs a real disk.\n\n" + usage, status: 2) }
+    // Pages saved from an NVMe drive.
+    func saved(_ name: String) -> [UInt8]? {
+        FileManager.default.contents(atPath: decodeDirectory + "/" + name).flatMap { $0.count == 512 ? [UInt8]($0) : nil }
+    }
+    // Either page marks the directory: a capture whose health log could not be read has only
+    // the identity, and still decodes to a report with an unknown verdict.
+    let log = saved("nvme-smart-log.bin")
+    let controller = saved("nvme-identify.bin")
+    if log != nil || controller != nil {
+        requireNVMeOptions()
+        let capacity = (try? String(contentsOfFile: decodeDirectory + "/capacity.txt", encoding: .utf8))
+            .flatMap { UInt64($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        finishNVMe(source: decodeDirectory,
+                   report: DriveReport(nvmeIdentify: controller, nvmeLog: log, capacityBytes: capacity,
+                                       warnings: log == nil ? ["No 512-byte nvme-smart-log.bin was saved."] : []))
+    }
     capture = Capture(directory: decodeDirectory)
 } else if let name = arguments.first {
     do {
         let disk = try SmartDisk.find(name)
+        if disk.isNVMe {
+            requireNVMeOptions()
+            if wantDebug {
+                disk.trace = { command, reply in
+                    note("\(command) transfer \(reply.nvmePhase) cdb \(reply.cdb.prefix(12).hex) -> "
+                         + "\(reply.succeeded ? "ok" : reply.failure), \(reply.realizedBytes) bytes, "
+                         + "sense \(reply.senseValid ? "valid" : "not valid") \(reply.sense.prefix(22).hex)")
+                }
+            }
+            let report = try DriveReport.read(disk)
+            finishNVMe(source: disk.bsdName, report: report)
+        }
         if wantMembers {
             guard memberValue == nil, selfTestName == nil, !wantSelfTestStatus else {
                 fail("--members lists the drives on its own.\n\n" + usage, status: 2)
@@ -549,6 +649,11 @@ if let decodeDirectory {
     }
     for disk in disks {
         do {
+            if disk.isNVMe {
+                let identity = try DriveReport.read(disk).identity
+                print("\(disk.bsdName)  \(identity.model)  \(identity.serial)  \(identity.capacityText)")
+                continue
+            }
             let reply = try disk.run(.identify)
             if reply.succeeded {
                 let identity = Identity(reply.data)

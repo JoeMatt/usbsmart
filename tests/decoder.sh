@@ -27,4 +27,38 @@ path.write_bytes(page)
 PY
 unknown=$("$tool" --decode "$work/fixture")
 printf '%s\n' "$unknown" | grep -q '^SMART overall-health: UNKNOWN .*all reported thresholds are zero'
+
+# An NVMe drive saved with --save: the health log and the start of Identify Controller.
+mkdir "$work/nvme"
+python3 - "$work/nvme" <<'PY'
+from pathlib import Path
+import struct, sys
+
+out = Path(sys.argv[1])
+identify = bytearray(512)
+identify[4:24] = b'NVMESERIAL0001'.ljust(20)
+identify[24:64] = b'TESTNVME FIXTURE 2TB'.ljust(40)
+identify[64:72] = b'FW2'.ljust(8)
+log = bytearray(512)
+struct.pack_into('<BHBBB', log, 0, 0, 315, 100, 10, 3)
+for offset, value in ((32, 1_000_000), (48, 23_437_500), (112, 250), (128, 8941), (144, 93)):
+    struct.pack_into('<Q', log, offset, value)
+(out / 'nvme-identify.bin').write_bytes(identify)
+(out / 'nvme-smart-log.bin').write_bytes(log)
+(out / 'capacity.txt').write_text('2000398934016\n')
+PY
+(cd "$work" && "$tool" --decode nvme) | tail -n +2 > "$work/nvme.txt"
+diff -u "$here/expected-nvme.txt" "$work/nvme.txt"
+# A critical warning is the drive's own failure verdict: exit status 4.
+printf '\004' | dd of="$work/nvme/nvme-smart-log.bin" bs=1 count=1 conv=notrunc 2>/dev/null
+status=0
+"$tool" --decode "$work/nvme" > "$work/nvme-failed.txt" || status=$?
+[ "$status" -eq 4 ]
+grep -q 'FAILED!' "$work/nvme-failed.txt"
+grep -q 'reliability is degraded' "$work/nvme-failed.txt"
+# A capture whose health log could not be read still decodes, with no verdict.
+rm "$work/nvme/nvme-smart-log.bin"
+partial=$("$tool" --decode "$work/nvme")
+printf '%s\n' "$partial" | grep -q '^Model Number:     TESTNVME FIXTURE 2TB'
+printf '%s\n' "$partial" | grep -q '^SMART overall-health: UNKNOWN'
 echo "decoder check passed"

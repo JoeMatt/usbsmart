@@ -21,6 +21,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / 'packaging/release.json'
+# Apple silicon and Intel. Never arm64e: an arm64e driver slice breaks loading with SIP on.
+ARCHS = ('arm64', 'x86_64')
 
 class ReleaseError(Exception):
     pass
@@ -113,9 +115,14 @@ def build(config, output):
     derived = output / 'DerivedData'
     run(['xcodebuild', '-project', config['project'], '-scheme', config['scheme'],
          '-configuration', 'Release', '-derivedDataPath', derived,
-         'CODE_SIGNING_ALLOWED=NO', 'ARCHS=arm64', 'ONLY_ACTIVE_ARCH=YES', 'build'])
+         'CODE_SIGNING_ALLOWED=NO', 'ARCHS=' + ' '.join(ARCHS), 'ONLY_ACTIVE_ARCH=NO', 'build'])
     source = derived / 'Build/Products/Release' / (config['product'] + '.app')
     require(source.is_dir(), 'Build did not produce the expected app')
+    driver_id = config['driver_id']
+    for binary in [source / 'Contents/MacOS' / read_plist(source / 'Contents/Info.plist')['CFBundleExecutable'],
+                   source / 'Contents/MacOS' / config['cli'],
+                   source / 'Contents/Library/SystemExtensions' / (driver_id + '.dext') / driver_id]:
+        require_archs(binary)
     stage = output / 'staging'
     stage.mkdir()
     app = stage / source.name
@@ -123,6 +130,12 @@ def build(config, output):
     version = read_plist(app / 'Contents/Info.plist')['CFBundleShortVersionString']
     require(re.fullmatch(r'\d+\.\d+\.\d+', version), 'Expected a numeric x.y.z app version')
     return app, stage, version
+
+def require_archs(binary):
+    """Exactly the release architectures: both present, and no arm64e slice in the driver."""
+    require(Path(binary).is_file(), f'Missing {Path(binary).name}')
+    found = run(['lipo', '-archs', binary], capture=True).decode().split()
+    require(sorted(found) == sorted(ARCHS), f'{Path(binary).name} must contain exactly {" ".join(ARCHS)}, found {" ".join(found)}')
 
 def make_dmg(stage, target, volume):
     os.symlink('/Applications', stage / 'Applications')
@@ -176,8 +189,9 @@ def prepare_cli_bundle(app, config, version, cli_profile_path):
         'LSMinimumSystemVersion': '14.0', 'LSBackgroundOnly': True,
     }))
     shutil.copyfile(cli_profile_path, helper / 'Contents/embedded.provisionprofile')
-    run(['xcrun', 'clang', '-arch', 'arm64', '-mmacosx-version-min=14.0', '-O2',
+    run(['xcrun', 'clang', *[a for arch in ARCHS for a in ('-arch', arch)], '-mmacosx-version-min=14.0', '-O2',
          '-Wall', '-Wextra', '-Werror', ROOT / 'packaging/cli-launcher.c', '-o', cli])
+    require_archs(cli)
     return helper
 
 def package(config, args, output):
@@ -190,7 +204,6 @@ def package(config, args, output):
     driver = app / 'Contents/Library/SystemExtensions' / (config['driver_id'] + '.dext')
     cli = app / 'Contents/MacOS' / config['cli']
     require(driver.is_dir() and cli.is_file(), 'Missing driver or bundled command')
-    require(run(['lipo', '-archs', driver / config['driver_id']], capture=True).decode().strip() == 'arm64', 'Driver must contain exactly arm64 (no arm64e)')
     # An 8D-only PCI grant is enough: remove unapproved optional hardware personalities.
     if matches:
         path = driver / 'Info.plist'
@@ -233,7 +246,7 @@ def package(config, args, output):
     run(['spctl', '--assess', '--type', 'execute', '--verbose=2', app])
     (stage / 'Install.txt').write_text(config['install_text'])
     shutil.copyfile(ROOT / 'LICENSE', stage / 'LICENSE.txt')
-    stem = f'{config["product"]}-{version}-arm64'
+    stem = f'{config["product"]}-{version}-universal'
     dmg = output / (stem + '.dmg')
     make_dmg(stage, dmg, config['product'])
     run(['codesign', '--sign', args.identity, '--timestamp', dmg])
@@ -275,7 +288,7 @@ def main():
         app, stage, version = build(config, output)
         (stage / 'UNSIGNED-PREVIEW.txt').write_text('PACKAGING PREVIEW ONLY. NOT A PUBLIC RELEASE.\nThis app is unsigned and cannot activate its driver with normal macOS security. Do not install it.\n')
         shutil.copyfile(ROOT / 'LICENSE', stage / 'LICENSE.txt')
-        make_dmg(stage, output / f'{config["product"]}-{version}-arm64-UNSIGNED-PREVIEW.dmg', config['product'] + ' Preview')
+        make_dmg(stage, output / f'{config["product"]}-{version}-universal-UNSIGNED-PREVIEW.dmg', config['product'] + ' Preview')
         print('Unsigned packaging preview only. No signing, notarization or publication was performed.')
 
 if __name__ == '__main__':

@@ -37,8 +37,34 @@ jobs:
             -configuration Release -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build
 
+      # The app, the command and the driver must each run on Apple silicon and Intel.
+      # The driver must never carry arm64e: that slice breaks loading with SIP on.
+      - name: Universal binaries
+        run: |
+          set -euo pipefail
+          app=build/Build/Products/Release/USBSmart.app
+          dext=com.joemattiello.USBSmart.driver
+          for binary in "$app/Contents/MacOS/USBSmartApp" "$app/Contents/MacOS/usbsmart" \
+              "$app/Contents/Library/SystemExtensions/$dext.dext/$dext"; do
+            archs=$(lipo -archs "$binary" | tr ' ' '\n' | sort | xargs)
+            echo "$binary: $archs"
+            test "$archs" = "arm64 x86_64"
+          done
+
       - name: Decoder check
         run: tests/decoder.sh "$PWD/build/Build/Products/Release/usbsmart"
+
+      # The runner is Apple silicon, so the Intel slice runs under Rosetta where it is installed.
+      - name: Decoder check (Intel slice)
+        run: |
+          set -euo pipefail
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "::warning::Rosetta is not installed; the Intel slice was compiled but not run."
+            exit 0
+          fi
+          printf '#!/bin/sh\nexec arch -x86_64 "%s" "$@"\n' "$PWD/build/Build/Products/Release/usbsmart" > "$RUNNER_TEMP/usbsmart-x86_64"
+          chmod +x "$RUNNER_TEMP/usbsmart-x86_64"
+          tests/decoder.sh "$RUNNER_TEMP/usbsmart-x86_64"
 
       - name: Health report checks
         run: tests/report.sh

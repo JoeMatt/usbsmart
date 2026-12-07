@@ -88,8 +88,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Driver/USBSmartDriver.entitlements
         ENABLE_HARDENED_RUNTIME: YES
         CLANG_CXX_LANGUAGE_STANDARD: gnu++20
-        # Never add arm64e: an arm64e slice breaks loading with SIP on.
-        ARCHS: arm64
+        # Apple silicon and Intel. Never add arm64e: an arm64e slice breaks loading with SIP on.
+        ARCHS: arm64 x86_64
     dependencies:
       - sdk: DriverKit.framework
       - sdk: SCSIPeripheralsDriverKit.framework

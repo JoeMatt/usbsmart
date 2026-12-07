@@ -8,6 +8,8 @@
 	<string>https://github.com/JoeMatt/usbsmart/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>Nw7Yd5CsdUxNUOGFSKqEvl0bVyhPrjy5OkbbCTC7tpo=</string>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 	<key>SURequireSignedFeed</key>
 	<true/>
 	<key>SUEnableAutomaticChecks</key>

@@ -102,7 +102,7 @@ jobs:
         run: |
           set -euo pipefail
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/signing-probe.c"
-          xcrun clang -arch arm64 -mmacosx-version-min=14.0 "$RUNNER_TEMP/signing-probe.c" -o "$RUNNER_TEMP/signing-probe"
+          xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 "$RUNNER_TEMP/signing-probe.c" -o "$RUNNER_TEMP/signing-probe"
           codesign --force --sign "$RELEASE_IDENTITY" --timestamp --options runtime "$RUNNER_TEMP/signing-probe"
           python3 - <<'PYCODE'
           import importlib.util, json, os
@@ -155,7 +155,7 @@ jobs:
         if: ${{ !inputs.credentials_only }}
         uses: actions/upload-artifact@v4
         with:
-          name: USBSmart-${{ inputs.version }}-arm64
+          name: USBSmart-${{ inputs.version }}-universal
           path: |
             build/release/USBSmart-*.dmg
             build/release/USBSmart-*.zip

@@ -56,4 +56,9 @@ status=0
 [ "$status" -eq 4 ]
 grep -q 'FAILED!' "$work/nvme-failed.txt"
 grep -q 'reliability is degraded' "$work/nvme-failed.txt"
+# A capture whose health log could not be read still decodes, with no verdict.
+rm "$work/nvme/nvme-smart-log.bin"
+partial=$("$tool" --decode "$work/nvme")
+printf '%s\n' "$partial" | grep -q '^Model Number:     TESTNVME FIXTURE 2TB'
+printf '%s\n' "$partial" | grep -q '^SMART overall-health: UNKNOWN'
 echo "decoder check passed"

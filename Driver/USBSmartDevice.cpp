@@ -362,6 +362,7 @@ USBSmartDevice::RunNVMeCommand(uint32_t command, USBSmartReply * reply)
             reply->refused = 1;
         }
         uint64_t dataBytes = 0;
+        uint64_t answerBytes = 0;
 
         // Another client's command between two of these transfers would get this one's data.
         IOLockLock(ivars->nvmeLock);
@@ -407,6 +408,8 @@ USBSmartDevice::RunNVMeCommand(uint32_t command, USBSmartReply * reply)
             memcpy(reply->sense, sense, kUSBSmartSenseSize);
             if (index == 1) {
                 dataBytes = response.fRealizedByteCountOfTransfer;
+            } else if (index == 2) {
+                answerBytes = response.fRealizedByteCountOfTransfer;
             }
             complete = reply->sendResult == kIOReturnSuccess && reply->serviceResponse == kTaskComplete &&
                        reply->taskStatus == kTaskGood;
@@ -417,9 +420,10 @@ USBSmartDevice::RunNVMeCommand(uint32_t command, USBSmartReply * reply)
             Log("refused NVMe command %u at transfer %u", command, reply->nvmePhase);
         } else if (result == kIOReturnSuccess && complete) {
             // All three transfers went through. The data counts only if the bridge's reply
-            // carries its signature and the drive reported success.
+            // arrived whole (a short one would leave the status word at its zeroed "success"),
+            // carries its signature, and the drive reported success.
             reply->realizedBytes = dataBytes;
-            if (Word(answer, 0) == kJMicronSignature) {
+            if (answerBytes == kJMicronPayloadSize && Word(answer, 0) == kJMicronSignature) {
                 const uint32_t status = Word(answer, 5) >> 17;
                 reply->nvmeReplyValid = 1;
                 reply->nvmeStatus[0] = (uint8_t) status;

@@ -107,7 +107,7 @@ struct Reply {
         let transport = sendResult == 0 && serviceResponse == 2 && taskStatus == 0
         if nvmePhase == 3, transport {
             return nvmeReplyValid ? String(format: "the drive answered with NVMe status 0x%x", nvmeStatus)
-                                  : "the bridge's reply did not carry its NVMe signature"
+                                  : "the bridge's reply was incomplete or did not carry its NVMe signature"
         }
         var text = String(format: "UserSendCDB 0x%08x, service response %u, task status %u",
                           UInt32(bitPattern: sendResult), serviceResponse, taskStatus)

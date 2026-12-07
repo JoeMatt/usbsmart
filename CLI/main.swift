@@ -588,12 +588,17 @@ if let decodeDirectory {
     func saved(_ name: String) -> [UInt8]? {
         FileManager.default.contents(atPath: decodeDirectory + "/" + name).flatMap { $0.count == 512 ? [UInt8]($0) : nil }
     }
-    if let log = saved("nvme-smart-log.bin") {
+    // Either page marks the directory: a capture whose health log could not be read has only
+    // the identity, and still decodes to a report with an unknown verdict.
+    let log = saved("nvme-smart-log.bin")
+    let controller = saved("nvme-identify.bin")
+    if log != nil || controller != nil {
         requireNVMeOptions()
         let capacity = (try? String(contentsOfFile: decodeDirectory + "/capacity.txt", encoding: .utf8))
             .flatMap { UInt64($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         finishNVMe(source: decodeDirectory,
-                   report: DriveReport(nvmeIdentify: saved("nvme-identify.bin"), nvmeLog: log, capacityBytes: capacity))
+                   report: DriveReport(nvmeIdentify: controller, nvmeLog: log, capacityBytes: capacity,
+                                       warnings: log == nil ? ["No 512-byte nvme-smart-log.bin was saved."] : []))
     }
     capture = Capture(directory: decodeDirectory)
 } else if let name = arguments.first {

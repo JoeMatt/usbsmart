@@ -19,6 +19,32 @@ enum SmartCommand: UInt32 {
     case selfTest = 5
 }
 
+/// The drive a command is for (USBSmartSlot in the driver). Two-bay ASMedia ASM1352R bridges
+/// show one combined disk and pick a member drive from a reserved protocol value.
+enum MemberSlot: UInt32, CaseIterable {
+    case host = 0
+    case asm1352r0 = 1
+    case asm1352r1 = 2
+
+    /// Member number shown to people, counting from 1; nil for the disk the Mac sees.
+    var member: Int? {
+        switch self {
+        case .host: return nil
+        case .asm1352r0: return 1
+        case .asm1352r1: return 2
+        }
+    }
+
+    static func member(_ number: Int) -> MemberSlot? {
+        number == 1 ? .asm1352r0 : number == 2 ? .asm1352r1 : nil
+    }
+
+    /// Status and self-test commands can't name a member (the bridge has no form for them).
+    func allows(_ command: SmartCommand) -> Bool {
+        self == .host || [.identify, .readData, .readThresholds, .readLog].contains(command)
+    }
+}
+
 /// USBSmartReply, decoded.
 struct Reply {
     static let size = 592
@@ -69,9 +95,12 @@ enum DriverError: Error, CustomStringConvertible {
     case openFailed(kern_return_t)
     case callFailed(kern_return_t)
     case badReply
+    case notForMember(SmartCommand)
 
     var description: String {
         switch self {
+        case .notForMember(let command):
+            return "\(command) can't be sent to one member drive; the bridge only passes reads to a member."
         case .noSuchDisk(let name):
             return "\(name): no such disk."
         case .notAttached(let name, let stack):
@@ -94,6 +123,9 @@ enum DriverError: Error, CustomStringConvertible {
 final class SmartDisk {
     let bsdName: String
     let service: io_service_t
+    /// Which drive behind the bridge to read (USBSmartSlot in the driver): .host for the disk the
+    /// Mac sees, or one member of a two-bay ASMedia ASM1352R. Only reads may name a member.
+    var slot: MemberSlot = .host
 
     init(bsdName: String, service: io_service_t) {
         self.bsdName = bsdName
@@ -171,13 +203,15 @@ final class SmartDisk {
 
     /// Sends one command and returns the driver's reply, whatever the drive answered.
     func run(_ command: SmartCommand, argument: UInt32 = 0) throws -> Reply {
+        guard slot.allows(command) else { throw DriverError.notForMember(command) }
         var connection: io_connect_t = 0
         let opened = IOServiceOpen(service, mach_task_self_, 0, &connection)
         guard opened == KERN_SUCCESS else { throw DriverError.openFailed(opened) }
         defer { IOServiceClose(connection) }
 
         var input = [UInt8](repeating: 0, count: 8)
-        withUnsafeBytes(of: command.rawValue.littleEndian) { input.replaceSubrange(0..<4, with: $0) }
+        let wire = command.rawValue | slot.rawValue << 8
+        withUnsafeBytes(of: wire.littleEndian) { input.replaceSubrange(0..<4, with: $0) }
         withUnsafeBytes(of: argument.littleEndian) { input.replaceSubrange(4..<8, with: $0) }
         var output = [UInt8](repeating: 0, count: Reply.size)
         var outputSize = output.count

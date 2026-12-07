@@ -37,10 +37,26 @@ enum USBSmartSelfTest : uint32_t
     kUSBSmartSelfTestAbort      = 0x7F,
 };
 
+// Which drive behind the bridge a command is for. Most bridges hold one drive and take slot 0.
+// Two-bay ASMedia ASM1352R bridges (RAID 0, RAID 1, span) show the host one combined disk and
+// pick the member drive from a reserved value in the ATA PASS-THROUGH protocol field: 0xD for
+// the first, 0xE for the second (the same form smartmontools uses for -d usbasm1352r,N). Only
+// the four one-sector reads may name a member; status and self-test commands may not.
+// The slot rides in bits 8-15 of `command`, so a request from an older usbsmart (slot 0) is
+// unchanged.
+enum USBSmartSlot : uint32_t
+{
+    kUSBSmartSlotDefault    = 0,    // the disk the host sees (plain SAT)
+    kUSBSmartSlotASM1352R0  = 1,    // ASM1352R member drive 1
+    kUSBSmartSlotASM1352R1  = 2,    // ASM1352R member drive 2
+};
+#define kUSBSmartCommandMask    0xFFu
+#define kUSBSmartSlotShift      8
+
 // Selector 0 input.
 struct USBSmartRequest
 {
-    uint32_t command;       // USBSmartCommand
+    uint32_t command;       // USBSmartCommand, with USBSmartSlot in bits 8-15
     uint32_t argument;      // log address for kUSBSmartReadLog, USBSmartSelfTest for
                             // kUSBSmartSelfTest, otherwise 0
 };

@@ -33,6 +33,12 @@ let usage = """
                                        the whole surface and takes hours on a big disk
       usbsmart <disk> --selftest-status
                                        whether a test is running, and the drive's test log
+      usbsmart <disk> --members        the drives inside a two-bay enclosure that shows the
+                                       Mac one combined disk (ASMedia ASM1352R RAID or span)
+      usbsmart <disk> --member 1|2 [...]
+                                       read one of those drives; combines with the report
+                                       options above, but not with --selftest. Its health
+                                       verdict is worked out from its thresholds
 
       usbsmart remote pair|list|revoke|allow
                                        pair with another Mac so the USBSmart app there can
@@ -70,7 +76,7 @@ struct Capture {
     static let logAddresses: [UInt8] = [0x00, 0x01, 0x06, 0x09]
 
     init(disk: SmartDisk, withLogs: Bool, debug: Bool) throws {
-        source = disk.bsdName
+        source = disk.slot.member.map { "\(disk.bsdName) member \($0)" } ?? disk.bsdName
         // With --debug, show each command as sent and how the bridge answered.
         func run(_ command: SmartCommand, argument: UInt32 = 0) throws -> Reply {
             let reply = try disk.run(command, argument: argument)
@@ -425,11 +431,60 @@ let wantJSON = takeFlag("--json")
 let wantMetrics = takeFlag("--metrics")
 let selfTestName = takeValue("--selftest")
 let wantSelfTestStatus = takeFlag("--selftest-status")
+let memberValue = takeValue("--member")
+let wantMembers = takeFlag("--members")
+var memberSlot = MemberSlot.host
+if let memberValue {
+    guard let number = Int(memberValue), let slot = MemberSlot.member(number) else {
+        fail("--member takes 1 or 2.\n\n" + usage, status: 2)
+    }
+    memberSlot = slot
+}
 
 if let unknown = arguments.first(where: { $0.hasPrefix("-") }) {
     fail("Unknown option \(unknown).\n\n" + usage, status: 2)
 }
 guard arguments.count <= 1 else { fail(usage, status: 2) }
+
+if (wantMembers || memberValue != nil) && (arguments.isEmpty || decodeDirectory != nil || wantJSON || wantMetrics) {
+    fail("--members and --member need a disk name.\n\n" + usage, status: 2)
+}
+
+/// Asks the disk the Mac sees and each possible member drive who it is (IDENTIFY DEVICE only),
+/// and prints the drives found. A plain one-drive bridge answers the member reads with an error
+/// or with the same drive again; only distinct serial numbers count as members.
+func listMembers(_ disk: SmartDisk) -> Int32 {
+    var seen: [String: Identity] = [:]
+    var lines: [String] = []
+    for slot in MemberSlot.allCases {
+        disk.slot = slot
+        let label = slot.member.map { "member \($0)" } ?? "as seen"
+        do {
+            let reply = try disk.run(.identify)
+            guard reply.succeeded, reply.realizedBytes == 512 else {
+                lines.append("  \(label): no answer (\(reply.succeeded ? "incomplete page" : reply.failure))")
+                continue
+            }
+            let identity = Identity(reply.data)
+            let repeated = slot != .host && seen.values.contains { $0.serial == identity.serial }
+            if slot != .host { seen[label] = identity }
+            lines.append("  \(label): \(identity.model)  \(identity.serial)  \(identity.capacityText)"
+                         + (repeated ? "  (same drive again)" : ""))
+        } catch {
+            lines.append("  \(label): \(error)")
+        }
+    }
+    disk.slot = .host
+    let members = Set(seen.values.map(\.serial))
+    print("\(disk.bsdName):")
+    lines.forEach { print($0) }
+    if members.count >= 2 {
+        print("\nTwo member drives. Read each with: usbsmart \(disk.bsdName) --member 1  (or 2)")
+    } else {
+        print("\nNo second member drive answered. This bridge may hold one drive, or not be an ASMedia ASM1352R.")
+    }
+    return members.count >= 2 ? 0 : 1
+}
 
 if wantJSON || wantMetrics {
     let option = wantJSON ? "--json" : "--metrics"
@@ -461,6 +516,18 @@ if let decodeDirectory {
 } else if let name = arguments.first {
     do {
         let disk = try SmartDisk.find(name)
+        if wantMembers {
+            guard memberValue == nil, selfTestName == nil, !wantSelfTestStatus else {
+                fail("--members lists the drives on its own.\n\n" + usage, status: 2)
+            }
+            exit(listMembers(disk))
+        }
+        if memberSlot != .host {
+            guard selfTestName == nil else {
+                fail("--selftest can't name a member drive; the bridge only passes reads to one.\n\n" + usage, status: 2)
+            }
+            disk.slot = memberSlot
+        }
         if let selfTestName {
             guard let kind = SelfTestKind(name: selfTestName) else {
                 fail("--selftest takes short, long, conveyance or abort.\n\n" + usage, status: 2)

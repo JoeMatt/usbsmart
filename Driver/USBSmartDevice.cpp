@@ -51,6 +51,8 @@ enum
     kATAPassThrough16       = 0x85,
     kProtocolNonData        = 3,
     kProtocolPIODataIn      = 4,
+    kProtocolASM1352R0      = 0xD,  // reserved values the ASM1352R reads as "member drive 1"
+    kProtocolASM1352R1      = 0xE,  // and "member drive 2" (smartmontools scsiata.cpp)
     kTDirFromDevice         = 0x08,
 
     kATAIdentifyDevice      = 0xEC,
@@ -137,10 +139,33 @@ IsAllowedSelfTest(uint32_t argument)
            argument == kUSBSmartSelfTestConveyance || argument == kUSBSmartSelfTestAbort;
 }
 
+// The four one-sector reads, the only commands that may name a member drive.
 static bool
-IsAllowedCDB(const uint8_t * cdb, uint32_t command, uint32_t argument)
+IsMemberRead(uint32_t command)
+{
+    return command == kUSBSmartIdentify || command == kUSBSmartReadData ||
+           command == kUSBSmartReadThresholds || command == kUSBSmartReadLog;
+}
+
+// The protocol value a read must carry: PIO data-in for the disk the host sees, or the
+// ASM1352R's reserved member selector (see USBSmartSlot).
+static uint8_t
+ReadProtocolFor(uint32_t slot)
+{
+    switch (slot) {
+        case kUSBSmartSlotASM1352R0:    return kProtocolASM1352R0;
+        case kUSBSmartSlotASM1352R1:    return kProtocolASM1352R1;
+        default:                        return kProtocolPIODataIn;
+    }
+}
+
+static bool
+IsAllowedCDB(const uint8_t * cdb, uint32_t command, uint32_t argument, uint32_t slot)
 {
     if (cdb[kCDBOpcode] != kATAPassThrough16) {
+        return false;
+    }
+    if (slot != kUSBSmartSlotDefault && !IsMemberRead(command)) {
         return false;
     }
     const uint8_t protocol = (cdb[kCDBProtocol] >> 1) & 0x0F;
@@ -161,7 +186,7 @@ IsAllowedCDB(const uint8_t * cdb, uint32_t command, uint32_t argument)
     }
 
     // Everything else reads exactly one 512-byte sector from the drive.
-    if (protocol != kProtocolPIODataIn || !fromDevice || cdb[kCDBCount] != 1 || cdb[kCDBCount - 1] != 0) {
+    if (protocol != ReadProtocolFor(slot) || !fromDevice || cdb[kCDBCount] != 1 || cdb[kCDBCount - 1] != 0) {
         return false;
     }
     if (command == kUSBSmartIdentify) {
@@ -186,6 +211,16 @@ USBSmartDevice::RunCommand(uint32_t command, uint32_t argument, USBSmartReply * 
     }
     memset(reply, 0, sizeof(*reply));
     reply->version = kUSBSmartReplyVersion;
+    // Split off the member slot (bits 8-15). Any other high bit, an unknown slot, or a slot on a
+    // command that isn't one of the four reads is refused before anything is built.
+    const uint32_t slot = (command >> kUSBSmartSlotShift) & 0xFFu;
+    if ((command >> 16) != 0 || slot > kUSBSmartSlotASM1352R1) {
+        return kIOReturnBadArgument;
+    }
+    command &= kUSBSmartCommandMask;
+    if (slot != kUSBSmartSlotDefault && !IsMemberRead(command)) {
+        return kIOReturnBadArgument;
+    }
     if (command == kUSBSmartReadLog && argument > 0xFF) {
         return kIOReturnBadArgument;
     }
@@ -249,10 +284,15 @@ USBSmartDevice::RunCommand(uint32_t command, uint32_t argument, USBSmartReply * 
                 request.fCommandDescriptorBlock[kCDBCount] = 1;
             }
             request.fRequestedByteCountOfTransfer = kUSBSmartDataSize;
+            if (slot != kUSBSmartSlotDefault) {
+                // Name the member drive: replace protocol bits 4:1, keep the extend bit.
+                uint8_t & byte1 = request.fCommandDescriptorBlock[kCDBProtocol];
+                byte1 = (uint8_t) ((ReadProtocolFor(slot) << 1) | (byte1 & 0x01));
+            }
         }
         memcpy(reply->cdb, request.fCommandDescriptorBlock, sizeof(reply->cdb));
         reply->senseLength = request.fSenseLengthRequested;
-        if (!IsAllowedCDB(reply->cdb, command, argument) ||
+        if (!IsAllowedCDB(reply->cdb, command, argument, slot) ||
             request.fSenseLengthRequested > kUSBSmartSenseSize ||
             request.fRequestedByteCountOfTransfer > kUSBSmartDataSize) {
             // Report the command back instead of sending it, so the mismatch can be diagnosed.

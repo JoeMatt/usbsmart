@@ -1,5 +1,11 @@
 # usbsmart
 
+[![Build](https://github.com/JoeMatt/usbsmart/workflows/Build/badge.svg)](https://github.com/JoeMatt/usbsmart/blob/main/.github/workflows/build.yml)
+[![Notarized release build](https://github.com/JoeMatt/usbsmart/workflows/Release%20(Developer%20ID,%20notarized%20draft)/badge.svg)](https://github.com/JoeMatt/usbsmart/blob/main/.github/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/JoeMatt/usbsmart?label=release)](https://github.com/JoeMatt/usbsmart/releases/latest)
+[![License](https://img.shields.io/github/license/JoeMatt/usbsmart)](LICENSE)
+[![Discussions](https://img.shields.io/badge/GitHub-Discussions-57606a?logo=github)](https://github.com/JoeMatt/usbsmart/discussions)
+
 SMART data for SATA drives in USB docks on Apple silicon Macs, with no kernel extension and no
 change to the Mac's security settings.
 

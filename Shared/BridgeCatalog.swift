@@ -112,4 +112,7 @@ let bridgeCatalog: [BridgeDefinition] = [
     BridgeDefinition(name: "USB SATA bridge (8564:7000)", vendor: 0x8564, product: 0x7000, verified: false),
     BridgeDefinition(name: "USB SATA bridge (a152:b566)", vendor: 0xa152, product: 0xb566, verified: false),
     BridgeDefinition(name: "USB SATA bridge (ab12:34cd)", vendor: 0xab12, product: 0x34cd, verified: false),
+    BridgeDefinition(name: "WD Elements", vendor: 0x1058, product: 0x1078, verified: false),
+    BridgeDefinition(name: "HGST G-DRIVE mobile USB", vendor: 0x4971, product: 0x8014, verified: false),
+    BridgeDefinition(name: "Toshiba External USB 3.0", vendor: 0x0480, product: 0x0900, verified: false),
 ]

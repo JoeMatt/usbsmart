@@ -85,8 +85,14 @@ Two details that are not obvious from Apple's documentation:
   `idProduct` limits the personality to disks that have that USB device among their ancestors.
 
 No USB transport entitlement is involved, because the driver never touches the USB interface.
-It needs `com.apple.developer.driverkit`, `...driverkit.family.scsicontroller` and
-`...driverkit.allow-any-userclient-access`, all of which Xcode's automatic signing adds to a
+
+It needs; 
+
+- `com.apple.developer.driverkit`
+- `...driverkit.family.scsicontroller`
+- `...driverkit.allow-any-userclient-access`
+
+all of which Xcode's automatic signing adds to a
 development profile on a paid developer account without a request to Apple.
 
 ## What the driver can send

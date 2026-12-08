@@ -94,6 +94,9 @@
     {"key":"SAT7825A2A4","vendor":"7825","product":"a2a4","name":"USB SATA bridge (7825:a2a4)","verified":false},
     {"key":"SAT85647000","vendor":"8564","product":"7000","name":"USB SATA bridge (8564:7000)","verified":false},
     {"key":"SATA152B566","vendor":"a152","product":"b566","name":"USB SATA bridge (a152:b566)","verified":false},
-    {"key":"SATAB1234CD","vendor":"ab12","product":"34cd","name":"USB SATA bridge (ab12:34cd)","verified":false}
+    {"key":"SATAB1234CD","vendor":"ab12","product":"34cd","name":"USB SATA bridge (ab12:34cd)","verified":false},
+    {"key":"WDElements1078","vendor":"1058","product":"1078","name":"WD Elements","verified":false},
+    {"key":"HGSTGDrive8014","vendor":"4971","product":"8014","name":"HGST G-DRIVE mobile USB","verified":false},
+    {"key":"Toshiba0900","vendor":"0480","product":"0900","name":"Toshiba External USB 3.0","verified":false}
   ]
 }

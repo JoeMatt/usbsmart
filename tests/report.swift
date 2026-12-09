@@ -38,6 +38,14 @@ struct ReportTests {
         check(report(failing, thresholds, .passed).verdict == .failed, "An attribute failure must not be hidden by a passing drive status")
         check(report(data, thresholds).concerns.contains(where: { $0.contains("24") }), "Remapped sectors should be called out")
         check(report(data, thresholds).metric(194)?.hasPrefix("35") == true, "Temperature must come from raw data")
+        // A garbled IDENTIFY page (all 0xFF) claims 2^64-1 sectors. Decoding it, printing its
+        // capacity and exporting it must not trap on the capacity multiply.
+        let garbled = DriveReport(identify: [UInt8](repeating: 0xFF, count: 512), data: data, thresholds: thresholds,
+                                  health: .unknown("No registers"))
+        check(garbled.identity.capacityBytes == 0, "An overflowing capacity must read as 0")
+        check(garbled.identity.capacityText.hasPrefix("0 bytes"), "An overflowing capacity must print as 0 bytes")
+        check(DriveSnapshot(report: garbled, readAt: Date(), driveId: nil).capacityBytes == 0,
+              "An overflowing capacity must export as 0")
         // Self-tests: status byte, capability bits, times, and the log read newest first.
         var testing = data
         testing[363] = 0xF6            // in progress, 60% remaining

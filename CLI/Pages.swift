@@ -95,7 +95,12 @@ struct Identity {
         smartEnabled = word(85) & 0x0001 != 0
     }
 
-    var capacityBytes: UInt64 { sectors * UInt64(logicalSectorSize) }
+    /// 0 when the sector count times the sector size doesn't fit in 64 bits, which only a garbled
+    /// IDENTIFY page (all 0xFF, say) produces.
+    var capacityBytes: UInt64 {
+        let (bytes, overflow) = sectors.multipliedReportingOverflow(by: UInt64(logicalSectorSize))
+        return overflow ? 0 : bytes
+    }
 
     var capacityText: String {
         let bytes = capacityBytes

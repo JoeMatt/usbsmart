@@ -117,10 +117,17 @@ struct Capture {
         do { health = Health(try run(.returnStatus)) }
         catch { health = .unknown(String(describing: error)) }
 
+        // A log the bridge refuses, cuts short or fails to send is left out, as DriveReport.read
+        // does: a short transfer would leave the driver's zeroed buffer looking like a real, empty
+        // log, and one failed log must not throw away the pages already read.
         if withLogs {
             for address in Capture.logAddresses {
-                let reply = try run(.readLog, argument: UInt32(address))
-                if reply.succeeded { logs[address] = reply.data }
+                do {
+                    let reply = try run(.readLog, argument: UInt32(address))
+                    if reply.succeeded, reply.realizedBytes == 512 { logs[address] = reply.data }
+                } catch {
+                    if debug { note(String(format: "SMART READ LOG %02xh failed: ", address) + "\(error)") }
+                }
             }
         }
     }

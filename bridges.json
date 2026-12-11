@@ -99,6 +99,8 @@
     {"key":"WDElements10B8","vendor":"1058","product":"10b8","name":"WD Elements","verified":false},
     {"key":"WDElements2621","vendor":"1058","product":"2621","name":"WD Elements","verified":false},
     {"key":"HGSTGDrive8014","vendor":"4971","product":"8014","name":"HGST G-DRIVE mobile USB","verified":false},
-    {"key":"Toshiba0900","vendor":"0480","product":"0900","name":"Toshiba External USB 3.0","verified":false}
+    {"key":"Toshiba0900","vendor":"0480","product":"0900","name":"Toshiba External USB 3.0","verified":false},
+    {"key":"SAT0BC22344","vendor":"0bc2","product":"2344","name":"Seagate Portable","verified":false},
+    {"key":"SAT1E91A0A1","vendor":"1e91","product":"a0a1","name":"OWC Mercury On-The-Go Pro","verified":false}
   ]
 }

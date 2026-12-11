@@ -117,4 +117,6 @@ let bridgeCatalog: [BridgeDefinition] = [
     BridgeDefinition(name: "WD Elements", vendor: 0x1058, product: 0x2621, verified: false),
     BridgeDefinition(name: "HGST G-DRIVE mobile USB", vendor: 0x4971, product: 0x8014, verified: false),
     BridgeDefinition(name: "Toshiba External USB 3.0", vendor: 0x0480, product: 0x0900, verified: false),
+    BridgeDefinition(name: "Seagate Portable", vendor: 0x0bc2, product: 0x2344, verified: false),
+    BridgeDefinition(name: "OWC Mercury On-The-Go Pro", vendor: 0x1e91, product: 0xa0a1, verified: false),
 ]

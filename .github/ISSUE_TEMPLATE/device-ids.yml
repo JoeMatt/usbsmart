@@ -1,0 +1,36 @@
+name: Add USB device IDs
+description: Ask for a dock, enclosure or drive to be matched by its USB vendor and product ID
+title: "Add USB IDs: "
+labels: ["drive-identifiers"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is read by a script. It checks the IDs, opens a pull request that adds them to
+        `bridges.json` as unverified candidates, and answers here with the link or with what to fix.
+
+        Find the IDs with `ioreg -p IOUSB -l | grep -e idVendor -e idProduct -e '"USB Product Name"'`
+        (the values are decimal there; convert them to hex) or in System Information under USB.
+        USBSmart reads SATA drives behind a bridge that speaks standard SAT. An NVMe enclosure
+        needs a different report: use "Driver or device compatibility" for those.
+  - type: textarea
+    id: ids
+    attributes:
+      label: "USB IDs"
+      description: "One per line as vendor:product, four hex digits each. A name after the ID is optional."
+      placeholder: |
+        1058:2621 WD Elements
+        1058:10b8
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: "Device name"
+      description: "Used for lines above that have no name of their own. Letters, digits and simple punctuation."
+      placeholder: "WD Elements"
+  - type: textarea
+    id: notes
+    attributes:
+      label: "Notes"
+      description: "Anything that helps: macOS version, what smartctl says, whether you can test a build."

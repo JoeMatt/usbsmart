@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Called by the "Device ID submission" workflow to build the branch it pushed.
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch to build
+        required: true
+        type: string
+  # Started by that workflow on main after it merges, and available by hand.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +23,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Show toolchain
         run: |
@@ -69,5 +80,5 @@ jobs:
       - name: Health report checks
         run: tests/report.sh
 
-      - name: Distribution profile gate checks
-        run: python3 -m unittest discover -s tests -p 'test_release.py'
+      - name: Distribution profile gate and device ID submission checks
+        run: python3 -m unittest discover -s tests -p 'test_*.py'

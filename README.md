@@ -394,6 +394,13 @@ then safely eject mounted volumes before reconnecting the dock. Mark a bridge ve
 after testing real SMART pages with this driver. CI checks that the generated matches stay
 in sync with the catalog.
 
+To ask for one without editing anything, file the
+[Add USB device IDs](https://github.com/JoeMatt/usbsmart/issues/new?template=device-ids.yml)
+form. `scripts/add-bridges.py` checks the IDs and a workflow opens the pull request that adds
+them as unverified candidates; a maintainer merges it. The same script works by hand:
+`python3 scripts/add-bridges.py --id 1058:2621 --name "WD Elements"` appends the entry, raises
+the driver version and regenerates the matches.
+
 Bridges that require proprietary commands or ATA PASS-THROUGH (12) are outside the current
 command set. A listed bridge may still reject SMART commands, in which case the app reports
 the failed read. There is a

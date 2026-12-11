@@ -1,0 +1,194 @@
+name: Device ID submission
+
+# An issue filed with the "Add USB device IDs" form becomes a pull request, with no model in
+# the loop: scripts/add-bridges.py checks the IDs, appends them to bridges.json as unverified
+# candidates and regenerates the driver matches. The build runs on that branch and its result
+# is set as a status on the pull request, which then waits for a maintainer.
+#
+# The issue text is untrusted. It is fetched to a file and read only by the script; nothing
+# from it is ever placed in a command line or in this file's expressions.
+#
+# Merging on its own is opt-in, through the repository variable DEVICE_ID_AUTOMERGE:
+#   (unset)   every pull request waits for a maintainer
+#   trusted   merge after a green build when the issue's author is the owner, a member or a collaborator
+#   all       merge after a green build for anyone
+#
+# Needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull
+# requests". Without it the branch is still pushed and the issue comment links to it.
+# Run it by hand with an issue number to rebuild a branch that has fallen behind main, or to
+# pick up the IDs written in an issue that did not use the form.
+on:
+  issues:
+    types: [opened, edited]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: device-ids-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    name: Check the IDs and open the pull request
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.state == 'open' && contains(github.event.issue.labels.*.name, 'drive-identifiers'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      changed: ${{ steps.push.outputs.changed }}
+      branch: ${{ steps.push.outputs.branch }}
+      sha: ${{ steps.push.outputs.sha }}
+      pr: ${{ steps.pr.outputs.number }}
+      automerge: ${{ steps.issue.outputs.automerge }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      FORM_ONLY: ${{ github.event_name == 'issues' && '--form-only' || '' }}
+      AUTOMERGE: ${{ vars.DEVICE_ID_AUTOMERGE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Fetch the issue as data
+        id: issue
+        run: |
+          set -euo pipefail
+          [[ "$ISSUE" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$RUNNER_TEMP/issue.json"
+          jq -e 'has("pull_request") | not' "$RUNNER_TEMP/issue.json" > /dev/null
+          jq -r '.body // ""' "$RUNNER_TEMP/issue.json" > "$RUNNER_TEMP/body.md"
+          association="$(jq -r '.author_association' "$RUNNER_TEMP/issue.json")"
+          automerge=false
+          case "$AUTOMERGE:$association" in
+            all:*|trusted:OWNER|trusted:MEMBER|trusted:COLLABORATOR) automerge=true ;;
+          esac
+          echo "automerge=$automerge" >> "$GITHUB_OUTPUT"
+
+      - name: Add the IDs
+        id: add
+        run: |
+          python3 scripts/add-bridges.py --body "$RUNNER_TEMP/body.md" --issue "$ISSUE" $FORM_ONLY \
+            --report "$RUNNER_TEMP/report.md" --pr-body "$RUNNER_TEMP/pr.md"
+
+      # The branch belongs to this workflow and is rebuilt from main each time, so it is
+      # replaced, not added to. Nothing is pushed when it already holds the same files.
+      - name: Push the branch
+        id: push
+        if: steps.add.outputs.status == 'added'
+        env:
+          TITLE: ${{ steps.add.outputs.title }}
+        run: |
+          set -euo pipefail
+          branch="device-ids/issue-$ISSUE"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$branch"
+          git add -A
+          git commit -q -m "$TITLE" -m "From issue #$ISSUE, by scripts/add-bridges.py."
+          if git fetch -q origin "$branch" 2>/dev/null && git diff --quiet FETCH_HEAD HEAD; then
+            echo "The branch already holds these changes."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            git push -q --force origin "$branch"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open the pull request
+        id: pr
+        if: steps.add.outputs.status == 'added'
+        env:
+          TITLE: ${{ steps.add.outputs.title }}
+          BRANCH: ${{ steps.push.outputs.branch }}
+        run: |
+          set -uo pipefail
+          owner="${GITHUB_REPOSITORY%%/*}"
+          number="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$owner:$BRANCH" --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f title="$TITLE" -F body=@"$RUNNER_TEMP/pr.md" > /dev/null
+          else
+            number="$(gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" -f title="$TITLE" -f head="$BRANCH" \
+              -f base="${{ github.event.repository.default_branch }}" -F body=@"$RUNNER_TEMP/pr.md" --jq '.number')" || number=""
+          fi
+          {
+            echo
+            if [ -n "$number" ]; then
+              echo "Pull request: #$number. A maintainer reviews it before it is merged."
+            else
+              echo "The branch \`$BRANCH\` is pushed, but the pull request could not be opened. A maintainer can open it from https://github.com/$GITHUB_REPOSITORY/compare/$BRANCH?expand=1"
+            fi
+          } >> "$RUNNER_TEMP/report.md"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      # One comment per issue, rewritten on each run.
+      - name: Answer on the issue
+        if: steps.add.outputs.status != 'ignored'
+        run: |
+          set -euo pipefail
+          marker='<!-- device-ids -->'
+          { echo "$marker"; cat "$RUNNER_TEMP/report.md"; } > "$RUNNER_TEMP/comment.md"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments?per_page=100" \
+            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))][0].id // empty")"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          fi
+
+  # A pull request opened by a workflow does not start other workflows, so the build is run here.
+  build:
+    needs: propose
+    if: needs.propose.outputs.changed == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.propose.outputs.branch }}
+
+  finish:
+    name: Report the build and merge when allowed
+    needs: [propose, build]
+    if: always() && needs.propose.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.propose.outputs.sha }}
+      PR: ${{ needs.propose.outputs.pr }}
+      RESULT: ${{ needs.build.result }}
+      AUTOMERGE: ${{ needs.propose.outputs.automerge }}
+    steps:
+      - name: Set the build status on the pull request
+        run: |
+          state=failure
+          [ "$RESULT" = success ] && state=success
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context="Build" \
+            -f description="Compile and decoder checks: $RESULT" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+
+      # A merge made by a workflow does not start the Build workflow on main, and the nightly
+      # release waits for that build, so it is started here.
+      - name: Merge
+        if: needs.build.result == 'success' && needs.propose.outputs.automerge == 'true' && needs.propose.outputs.pr != ''
+        run: |
+          set -euo pipefail
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/merge" -f merge_method=squash -f sha="$SHA" > /dev/null
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/dispatches" \
+            -f ref="${{ github.event.repository.default_branch }}"

@@ -133,6 +133,21 @@ jobs:
           } >> "$RUNNER_TEMP/report.md"
           echo "number=$number" >> "$GITHUB_OUTPUT"
 
+      # An edit can leave nothing to add, or break the submission. A pull request from an
+      # earlier version of the issue would then propose IDs nobody is asking for, so it is closed.
+      - name: Retire an earlier proposal
+        if: steps.add.outputs.status == 'none' || steps.add.outputs.status == 'invalid'
+        run: |
+          set -uo pipefail
+          branch="device-ids/issue-$ISSUE"
+          owner="${GITHUB_REPOSITORY%%/*}"
+          number="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$owner:$branch" --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f state=closed > /dev/null
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" > /dev/null || true
+            printf '\nThe earlier pull request #%s was closed, because it no longer matches this issue.\n' "$number" >> "$RUNNER_TEMP/report.md"
+          fi
+
       # One comment per issue, rewritten on each run.
       - name: Answer on the issue
         if: steps.add.outputs.status != 'ignored'

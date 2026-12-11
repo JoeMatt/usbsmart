@@ -66,12 +66,12 @@ class EndToEndTests(unittest.TestCase):
             (self.dir / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(root / name, self.dir / name)
 
-    def run_script(self, body):
+    def run_script(self, body, form_only=True):
         (self.dir / 'body.md').write_text(body)
         (self.dir / 'out').write_text('')
         subprocess.run(
             [sys.executable, str(self.dir / 'scripts/add-bridges.py'), '--body', str(self.dir / 'body.md'), '--issue', '7',
-             '--form-only', '--report', str(self.dir / 'report.md'), '--pr-body', str(self.dir / 'pr.md')],
+             '--report', str(self.dir / 'report.md'), '--pr-body', str(self.dir / 'pr.md')] + ['--form-only'] * form_only,
             check=True, capture_output=True, env={'GITHUB_OUTPUT': str(self.dir / 'out'), 'PATH': '/usr/bin:/bin'})
         return dict(line.split('=', 1) for line in (self.dir / 'out').read_text().splitlines())
 
@@ -99,6 +99,12 @@ class EndToEndTests(unittest.TestCase):
 
     def test_other_templates_are_ignored(self):
         self.assertEqual(self.run_script('### Test setup\n\n1058:2621\n')['status'], 'ignored')
+
+    def test_free_text_is_read_when_run_by_hand(self):
+        out = self.run_script('Please add fedc:0123 (my dock).', form_only=False)
+        self.assertEqual(out['status'], 'added')
+        self.assertEqual(json.loads((self.dir / 'bridges.json').read_text())['bridges'][-1]['key'], 'SATFEDC0123')
+        self.assertEqual(self.run_script('No IDs here.', form_only=False)['status'], 'none')
 
 
 if __name__ == '__main__':

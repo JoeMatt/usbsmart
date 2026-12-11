@@ -176,7 +176,7 @@ def main():
     errors += more
 
     report = []
-    if not is_form:
+    if not is_form and args.form_only:
         status = 'ignored'
     elif errors:
         status = 'invalid'

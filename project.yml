@@ -88,8 +88,8 @@ targets:
       base:
         # Bump both here when the driver changes. 0.5.0 added the self-test command, 0.6.0
         # two-bay member drives and NVMe drives behind JMicron bridges.
-        MARKETING_VERSION: "0.6.2"
-        CURRENT_PROJECT_VERSION: "11"
+        MARKETING_VERSION: "0.6.1"
+        CURRENT_PROJECT_VERSION: "10"
         SDKROOT: driverkit
         DRIVERKIT_DEPLOYMENT_TARGET: "23.0"
         PRODUCT_BUNDLE_IDENTIFIER: com.joemattiello.USBSmart.driver

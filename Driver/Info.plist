@@ -3520,6 +3520,78 @@
 				<string>USBSmartUserClient</string>
 			</dict>
 		</dict>
+		<key>SAT10582621</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleIdentifierKernel</key>
+			<string>com.apple.iokit.IOSCSIBlockCommandsDevice</string>
+			<key>IOClass</key>
+			<string>IOUserSCSIPeripheralDeviceType00</string>
+			<key>IOProviderClass</key>
+			<string>IOSCSIPeripheralDeviceNub</string>
+			<key>IOUserClass</key>
+			<string>USBSmartDevice</string>
+			<key>IOUserServerName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>Peripheral Device Type</key>
+			<integer>0</integer>
+			<key>IOProbeScore</key>
+			<integer>1000</integer>
+			<key>IOParentMatch</key>
+			<dict>
+				<key>IOPropertyMatch</key>
+				<dict>
+					<key>idVendor</key>
+					<integer>4184</integer>
+					<key>idProduct</key>
+					<integer>9761</integer>
+				</dict>
+			</dict>
+			<key>UserClientProperties</key>
+			<dict>
+				<key>IOClass</key>
+				<string>IOUserUserClient</string>
+				<key>IOUserClass</key>
+				<string>USBSmartUserClient</string>
+			</dict>
+		</dict>
+		<key>SAT105810B8</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleIdentifierKernel</key>
+			<string>com.apple.iokit.IOSCSIBlockCommandsDevice</string>
+			<key>IOClass</key>
+			<string>IOUserSCSIPeripheralDeviceType00</string>
+			<key>IOProviderClass</key>
+			<string>IOSCSIPeripheralDeviceNub</string>
+			<key>IOUserClass</key>
+			<string>USBSmartDevice</string>
+			<key>IOUserServerName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>Peripheral Device Type</key>
+			<integer>0</integer>
+			<key>IOProbeScore</key>
+			<integer>1000</integer>
+			<key>IOParentMatch</key>
+			<dict>
+				<key>IOPropertyMatch</key>
+				<dict>
+					<key>idVendor</key>
+					<integer>4184</integer>
+					<key>idProduct</key>
+					<integer>4280</integer>
+				</dict>
+			</dict>
+			<key>UserClientProperties</key>
+			<dict>
+				<key>IOClass</key>
+				<string>IOUserUserClient</string>
+				<key>IOUserClass</key>
+				<string>USBSmartUserClient</string>
+			</dict>
+		</dict>
 	</dict>
 </dict>
 </plist>

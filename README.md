@@ -414,8 +414,12 @@ moving data over UAS.
 - Drives with SMART switched off return no attributes; this tool will not switch it on.
 - Only the attribute names smartctl uses as generic defaults are built in. Vendors reuse some
   IDs with other meanings; `--smartctl` applies smartctl's per-drive database.
-- If the dext fails to start, macOS should fall back to Apple's driver for that disk. That is
-  standard IOKit behaviour; it has not been tested here.
+- If the dext cannot launch, macOS does not reliably fall back to Apple's driver. One report
+  ([#21](https://github.com/JoeMatt/usbsmart/issues/21): Intel Mac mini, macOS 15) had the
+  matched drives missing after a restart, and other external volumes left unmounted, until the
+  driver was deactivated. The cause is not established and it has not been reproduced. Until
+  it is, deactivate the driver on a Mac that has to restart unattended:
+  `open /Applications/USBSmart.app --args --deactivate`.
 
 ## Layout
 

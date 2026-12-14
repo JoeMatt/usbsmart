@@ -57,7 +57,7 @@ extension DriveScan {
                 MetricSample(reading.status == state ? 1 : 0, labels: labels + [("state", state.rawValue)])
             }
         })
-        gauge("drive_health", "SMART verdict, one for the current state and zero otherwise.", drives.flatMap { reading, labels in
+        gauge("drive_health", "SMART verdict, one for the current state and zero otherwise.", drives.filter { $0.reading.status != .asleep }.flatMap { reading, labels in
             let verdict = reading.snapshot?.verdict ?? "unknown"
             return ["passed", "failed", "unknown"].map { state in
                 MetricSample(verdict == state ? 1 : 0, labels: labels + [("state", state)])

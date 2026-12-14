@@ -17,6 +17,9 @@ struct RemoteReading: Codable {
     var pages: DrivePages?
     var error: String?
     var readAt: Date
+    /// Skipped by a scheduled scan because the drive was asleep; `pages` are from `readAt`.
+    /// Optional, so older versions on either side still decode the message.
+    var asleep: Bool? = nil
 }
 
 /// A Mac's latest scan as sent between Macs.
@@ -31,7 +34,8 @@ extension DrivesModel {
     func remoteScan() -> RemoteScan {
         guard !isSample else { return RemoteScan() }
         return RemoteScan(readings: drives.map {
-            RemoteReading(disk: $0.id, pages: $0.report?.pages, error: $0.error, readAt: $0.readAt)
+            RemoteReading(disk: $0.id, pages: $0.report?.pages, error: $0.error, readAt: $0.readAt,
+                          asleep: $0.asleep ? true : nil)
         }, completedAt: lastRefresh, isReading: isReading)
     }
 }
@@ -156,9 +160,10 @@ final class RemoteCoordinator: ObservableObject {
         let readings = scan.readings.prefix(64).map { reading -> DriveReading in
             let disk = String(reading.disk.filter { $0.isLetter || $0.isNumber }.prefix(16))
             let report = reading.pages.flatMap { DriveReport(pages: $0) }
-            let error = report == nil ? (reading.error ?? "The other Mac sent a report this version cannot read.") : nil
+            let asleep = reading.asleep == true
+            let error = report == nil && !asleep ? (reading.error ?? "The other Mac sent a report this version cannot read.") : nil
             return DriveReading(id: "\(machine.id)/\(disk)", report: report, error: error, readAt: reading.readAt,
-                                machine: machine.id, machineName: machine.name)
+                                machine: machine.id, machineName: machine.name, asleep: asleep)
         }
         // The same path as a local scan, so snapshots and unique drive ids are worked out alike.
         let decoded = DriveScan(readings: Array(readings), completedAt: scan.completedAt ?? Date())

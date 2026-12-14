@@ -201,12 +201,19 @@ no supported disks were attached. The CLI returns 4 if any drive reports failure
 read was incomplete or failed, and 0 otherwise. The JSON document is available in all
 three cases.
 
+Add `--no-wake` to leave sleeping drives alone: a drive macOS has put to sleep (its disk-sleep
+timer, "Put hard disks to sleep when possible") gets an `asleep` row with no report, and no
+command is sent to it. Any command, even IDENTIFY DEVICE, would make macOS spin the drive up
+first. An `asleep` row does not change the exit status.
+
 ### Menu bar monitor
 
 USBSmart puts a SMART status icon in the macOS menu bar. Closing the window leaves
 the monitor running. Click the icon to see each drive's verdict, open its report, or
 refresh. A drive with an unknown verdict or an incomplete read gets an attention
 icon. While the app runs, it scans connected drives every five minutes by default.
+These scans skip a drive macOS has put to sleep, since any command would spin it up again; it
+keeps its last report, marked asleep. Refresh, and connecting a drive, read every drive.
 Turn off **Scan every 5 minutes** in the menu to pause periodic scans. Press
 **Command–Comma** to open Settings.
 
@@ -216,7 +223,9 @@ Turn off **Scan every 5 minutes** in the menu to pause periodic scans. Press
 It returns success when it emits metrics, even if a drive fails or a read is incomplete.
 Use `usbsmart_drive_health{state="failed"}` for failures and
 `usbsmart_drive_health{state="unknown"}` for inconclusive health. Each is 1 when active.
-`usbsmart_drive_read_status{state="error"}` tracks read errors separately.
+`usbsmart_drive_read_status{state="error"}` tracks read errors separately. With `--no-wake`, a
+sleeping drive has only `usbsmart_drive_info` and `usbsmart_drive_read_status{state="asleep"}`,
+under a `bsd:` drive ID, since its identity was not read.
 
 For a Mac that already runs [Node Exporter](https://github.com/prometheus/node_exporter#textfile-collector),
 set its `--collector.textfile.directory` to the directory below. Run this as the same

@@ -93,14 +93,17 @@ struct DriveReading: Identifiable {
     /// The Mac the drive is plugged into, when it is not this one. `id` is then "<Mac id>/<disk>".
     var machine: String? = nil
     var machineName: String? = nil
+    /// The scan skipped this drive because macOS had put it to sleep. `report`, when there is
+    /// one, is the drive's last report, read at `readAt`.
+    var asleep = false
 
     /// The BSD name on the Mac the drive is plugged into.
     var disk: String { machine == nil ? id : String(id.split(separator: "/").last ?? "") }
 
-    enum Status: String, CaseIterable { case ok, partial, error }
+    enum Status: String, CaseIterable { case ok, partial, error, asleep }
 
     var status: Status {
-        guard let snapshot else { return .error }
+        guard let snapshot else { return asleep ? .asleep : .error }
         return snapshot.issues.isEmpty ? .ok : .partial
     }
 
@@ -113,8 +116,13 @@ struct DriveScan {
 
     /// Use the same read path for the app and CLI. Recheck registry identity after the scan so a
     /// removed drive, or a different disk reusing its BSD name, cannot be reported as present.
-    static func readConnected() -> DriveScan {
+    /// With `skipAsleep`, a drive macOS has put to sleep gets an asleep row and no command, so the
+    /// scan doesn't spin it up.
+    static func readConnected(skipAsleep: Bool = false) -> DriveScan {
         let observed = SmartDisk.all().map { disk -> (UInt64, DriveReading) in
+            if skipAsleep, disk.isAsleep {
+                return (disk.registryID, DriveReading(id: disk.bsdName, report: nil, error: nil, readAt: Date(), asleep: true))
+            }
             do {
                 let report = try DriveReport.read(disk)
                 return (disk.registryID, DriveReading(id: disk.bsdName, report: report, error: nil, readAt: Date()))
@@ -143,7 +151,19 @@ struct DriveScan {
 
     var exitStatus: Int32 {
         if readings.contains(where: { $0.report?.verdict == .failed }) { return 4 }
-        return readings.contains(where: { $0.status != .ok }) ? 1 : 0
+        return readings.contains(where: { $0.status != .ok && $0.status != .asleep }) ? 1 : 0
+    }
+
+    /// The readings to show after a scan that skipped sleeping drives: a skipped drive keeps its
+    /// last report from `previous`, with that report's read time, marked asleep. A drive with no
+    /// earlier report stays an asleep row.
+    func readings(keepingEarlierFrom previous: [DriveReading]) -> [DriveReading] {
+        readings.map { reading in
+            guard reading.asleep, reading.report == nil,
+                  var earlier = previous.first(where: { $0.id == reading.id && $0.report != nil }) else { return reading }
+            earlier.asleep = true
+            return earlier
+        }
     }
 
     func json() throws -> Data {

@@ -185,8 +185,10 @@ struct ReportTests {
         let kept = skipped.readings(keepingEarlierFrom: scan([("disk12", report(data, thresholds))], at: first).readings)
         check(kept[0].asleep && kept[0].report != nil && kept[0].readAt == first && kept[0].status == .ok,
               "Keep the last report of a sleeping drive")
-        check(skipped.readings(keepingEarlierFrom: scan([("disk12", nil)], at: first).readings)[0].status == .asleep &&
-              skipped.readings(keepingEarlierFrom: [])[0].status == .asleep, "With no earlier report, the drive stays asleep")
+        let failedBefore = skipped.readings(keepingEarlierFrom: scan([("disk12", nil)], at: first).readings)[0]
+        check(failedBefore.asleep && failedBefore.status == .error && failedBefore.error == "Drive stopped responding" &&
+              failedBefore.readAt == first, "A failed read stays a failure while the drive sleeps")
+        check(skipped.readings(keepingEarlierFrom: [])[0].status == .asleep, "With no earlier reading, the drive stays asleep")
         // Disks named on the command line: each name once, an unknown one as an error row.
         let named = DriveScan.read(named: ["disk999999", "/dev/disk999999"])
         check(named.readings.count == 1 && named.readings[0].id == "disk999999" && named.readings[0].status == .error &&

@@ -5,6 +5,11 @@ name: Device ID submission
 # candidates and regenerates the driver matches. The build runs on that branch and its result
 # is set as a status on the pull request, which then waits for a maintainer.
 #
+# Every opened or edited issue starts the job, and the script decides whether it is the form, by
+# its headings. The form's label is not the test: GitHub adds it only when the form is submitted
+# on the web, so an issue filed through the API with the same text has none. Other issues end
+# with the status "ignored" and get no comment.
+#
 # The issue text is untrusted. It is fetched to a file and read only by the script; nothing
 # from it is ever placed in a command line or in this file's expressions.
 #
@@ -36,9 +41,7 @@ concurrency:
 jobs:
   propose:
     name: Check the IDs and open the pull request
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.issue.state == 'open' && contains(github.event.issue.labels.*.name, 'drive-identifiers'))
+    if: github.event_name == 'workflow_dispatch' || github.event.issue.state == 'open'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -148,11 +151,13 @@ jobs:
             printf '\nThe earlier pull request #%s was closed, because it no longer matches this issue.\n' "$number" >> "$RUNNER_TEMP/report.md"
           fi
 
-      # One comment per issue, rewritten on each run.
+      # One comment per issue, rewritten on each run. The label is added for submissions that
+      # arrived without it, so they show up with the others.
       - name: Answer on the issue
         if: steps.add.outputs.status != 'ignored'
         run: |
           set -euo pipefail
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/labels" -f 'labels[]=drive-identifiers' > /dev/null || true
           marker='<!-- device-ids -->'
           { echo "$marker"; cat "$RUNNER_TEMP/report.md"; } > "$RUNNER_TEMP/comment.md"
           id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments?per_page=100" \

@@ -19,7 +19,10 @@ let usage = """
       usbsmart <disk>                  identity, health verdict and attribute table
       usbsmart --json                  read all connected supported drives into one JSON document
       usbsmart --metrics               read the same drives and emit Prometheus text
-      usbsmart --json | --metrics --no-wake
+      usbsmart <disk> [<disk> ...] --json | --metrics
+                                       the same, but read only the named disks; no command
+                                       is sent to any other drive
+      usbsmart [<disk> ...] --json | --metrics --no-wake
                                        skip any drive macOS has put to sleep instead of
                                        spinning it up; it gets status "asleep" and no report
       usbsmart <disk> --smartctl [smartctl options]
@@ -528,7 +531,7 @@ if let memberValue {
 if let unknown = arguments.first(where: { $0.hasPrefix("-") }) {
     fail("Unknown option \(unknown).\n\n" + usage, status: 2)
 }
-guard arguments.count <= 1 else { fail(usage, status: 2) }
+guard arguments.count <= 1 || wantJSON || wantMetrics else { fail(usage, status: 2) }
 if wantNoWake && !(wantJSON || wantMetrics) {
     fail("--no-wake goes with --json or --metrics.\n\n" + usage, status: 2)
 }
@@ -575,14 +578,15 @@ func listMembers(_ disk: SmartDisk) -> Int32 {
 
 if wantJSON || wantMetrics {
     let option = wantJSON ? "--json" : "--metrics"
-    guard !(wantJSON && wantMetrics), arguments.isEmpty, decodeDirectory == nil, saveDirectory == nil,
+    guard !(wantJSON && wantMetrics), decodeDirectory == nil, saveDirectory == nil,
           smartctlOptions == nil, !wantRaw, !wantReplay, !wantDebug,
           selfTestName == nil, !wantSelfTestStatus else {
-        fail("\(option) is a standalone scan of all connected supported drives.\n\n" + usage, status: 2)
+        fail("\(option) is a scan of its own: of all connected supported drives, or of the disks named.\n\n" + usage, status: 2)
     }
-    let scan = DriveScan.readConnected(skipAsleep: wantNoWake)
+    let scan = arguments.isEmpty ? DriveScan.readConnected(skipAsleep: wantNoWake)
+                                 : DriveScan.read(named: arguments, skipAsleep: wantNoWake)
     if wantMetrics {
-        do { try FileHandle.standardOutput.write(contentsOf: Data(scan.prometheusMetrics().utf8)) }
+        do { try FileHandle.standardOutput.write(contentsOf: Data(scan.prometheusMetrics(scanWide: arguments.isEmpty).utf8)) }
         catch { fail("Could not write metrics. \(error)") }
         exit(0)
     }

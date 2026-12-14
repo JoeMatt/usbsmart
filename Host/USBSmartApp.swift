@@ -6,7 +6,8 @@
 //
 //  Launch arguments: `--activate` or `--deactivate` submit that request at launch, so the
 //  driver can be installed from a terminal; the approval in System Settings is still the
-//  user's.
+//  user's. Either one first asks to unmount volumes on the drives the driver matches;
+//  `--force` skips that check.
 //
 
 import AppKit
@@ -53,14 +54,50 @@ final class ExtensionModel: NSObject, ObservableObject, OSSystemExtensionRequest
         driverState = entries.isEmpty ? "Driver is not registered." : entries.joined(separator: "\n")
     }
 
-    func activate() {
-        submit(OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: driverIdentifier,
-                                                          queue: .main), label: "Activating")
+    /// `force` skips the check for mounted volumes (the `--force` launch argument).
+    func activate(force: Bool = false) {
+        whenSafe(to: "activate", force: force) {
+            self.submit(OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: driverIdentifier,
+                                                                   queue: .main), label: "Activating")
+        }
     }
 
-    func deactivate() {
-        submit(OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: driverIdentifier,
-                                                            queue: .main), label: "Deactivating")
+    func deactivate(force: Bool = false) {
+        whenSafe(to: "deactivate", force: force) {
+            self.submit(OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: driverIdentifier,
+                                                                     queue: .main), label: "Deactivating")
+        }
+    }
+
+    /// Runs `change` once no volume is mounted on a drive the driver matches. Changing the
+    /// driver can swap the disk driver under such a drive and unmount it mid-write, so the
+    /// user is asked first and the volumes are unmounted cleanly, or nothing is changed.
+    private func whenSafe(to verb: String, force: Bool, change: @escaping () -> Void) {
+        let volumes = force ? [] : mountedVolumesOnMatchedBridges()
+        guard !volumes.isEmpty else { return change() }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Unmount \(volumes.count == 1 ? "this volume" : "these volumes") before the driver changes?"
+        alert.informativeText = volumes.map { "\($0.name) (\($0.bridge))" }.joined(separator: "\n")
+            + "\n\nTo \(verb) the driver, macOS may replace the disk driver for these drives while they "
+            + "are in use, which disconnects them without warning. Unmounting first is safe; they "
+            + "mount again afterwards, or after the drive is reconnected."
+        alert.addButton(withTitle: "Unmount and Continue")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            return report("Cancelled. The driver was not changed.")
+        }
+        report("Unmounting \(volumes.map(\.name).joined(separator: ", "))…")
+        unmount(volumes) { failures in
+            guard failures.isEmpty else {
+                let names = failures.map { "\($0.0.name): \($0.1.localizedDescription)" }.joined(separator: "; ")
+                return self.report("Could not unmount \(names). The driver was not changed. "
+                                   + "Close what is using the volume and try again.")
+            }
+            change()
+        }
     }
 
     private func submit(_ request: OSSystemExtensionRequest, label: String) {
@@ -138,8 +175,12 @@ struct USBSmartApp: App {
         Window("USBSmart", id: driveMonitorWindowID) {
             DrivesView(model: drives)
                 .onAppear {
-                    if CommandLine.arguments.contains("--activate") { model.activate() }
-                    else if CommandLine.arguments.contains("--deactivate") { model.deactivate() }
+                    let force = CommandLine.arguments.contains("--force")
+                    // After this pass, so the unmount question is not run from inside a view update.
+                    DispatchQueue.main.async {
+                        if CommandLine.arguments.contains("--activate") { model.activate(force: force) }
+                        else if CommandLine.arguments.contains("--deactivate") { model.deactivate(force: force) }
+                    }
                 }
         }
         .defaultSize(width: 1120, height: 760)

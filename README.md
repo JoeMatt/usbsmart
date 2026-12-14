@@ -225,8 +225,11 @@ Turn off **Scan every 5 minutes** in the menu to pause periodic scans. Press
 As with `--json`, disk names before the option limit the read to those disks. Output for named
 disks leaves out `usbsmart_scan_timestamp_seconds` and `usbsmart_connected_drives`, so one file
 per disk (`usbsmart-disk9.prom`, …) can sit in the same textfile directory; Node Exporter's
-`node_textfile_mtime_seconds` then shows each file's age. A named read checks `drive_id` for
-duplicates only among the disks named.
+`node_textfile_mtime_seconds` then shows each file's age. Remove a disk's file when the disk goes
+away: a drive that comes back under another disk name would otherwise be in two files, and Node
+Exporter rejects the duplicate series. For the same reason, a named read checks `drive_id` for
+duplicates only among the disks named, so two drives that report the same identity get the same
+`drive_id` in separate files; a full `usbsmart --metrics` gives them distinct `bsd:` IDs.
 It returns success when it emits metrics, even if a drive fails or a read is incomplete.
 Use `usbsmart_drive_health{state="failed"}` for failures and
 `usbsmart_drive_health{state="unknown"}` for inconclusive health. Each is 1 when active.

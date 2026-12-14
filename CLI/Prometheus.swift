@@ -42,7 +42,7 @@ extension DriveScan {
         gauge("scan_timestamp_seconds", "Unix time when the SMART scan completed.", [
             MetricSample(Int64(completedAt.timeIntervalSince1970))
         ])
-        gauge("connected_drives", "Number of connected drives attached to the USBSmart driver.", [
+        gauge("connected_drives", "Number of drives in this scan: every connected drive attached to the USBSmart driver, or the disks named on the command line.", [
             MetricSample(drives.count)
         ])
         gauge("drive_info", "Drive identity and current BSD disk name.", drives.map { reading, labels in

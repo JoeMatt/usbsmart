@@ -187,6 +187,12 @@ struct ReportTests {
               "Keep the last report of a sleeping drive")
         check(skipped.readings(keepingEarlierFrom: scan([("disk12", nil)], at: first).readings)[0].status == .asleep &&
               skipped.readings(keepingEarlierFrom: [])[0].status == .asleep, "With no earlier report, the drive stays asleep")
+        // Disks named on the command line: each name once, an unknown one as an error row.
+        let named = DriveScan.read(named: ["disk999999", "/dev/disk999999"])
+        check(named.readings.count == 1 && named.readings[0].id == "disk999999" && named.readings[0].status == .error &&
+              named.readings[0].error?.contains("no such disk") == true && named.exitStatus == 1,
+              "A named disk that does not exist is one error row, not a skipped one")
+        check(DriveScan.read(named: []).readings.isEmpty, "No names, no rows")
         for _ in 0..<ScanHistory.scansPerDrive { history.record(initial.readings) }
         check(history.drives[id]?.count == ScanHistory.scansPerDrive, "Cap retained history for each drive")
 

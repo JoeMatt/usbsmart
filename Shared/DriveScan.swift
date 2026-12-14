@@ -135,6 +135,26 @@ struct DriveScan {
         return DriveScan(readings: observed.filter { present.contains($0.0) }.map(\.1), completedAt: Date())
     }
 
+    /// Reads only the named disks, in the order given, so a caller can read one drive without
+    /// sending a command to any other. A name repeated (with or without /dev/) is read once. A
+    /// name that is not a whole disk the driver is attached to becomes an error row, so the
+    /// document still has one row per name.
+    static func read(named names: [String]) -> DriveScan {
+        var seen = Set<String>()
+        let readings = names
+            .map { $0.hasPrefix("/dev/") ? String($0.dropFirst(5)) : $0 }
+            .filter { seen.insert($0).inserted }
+            .map { name -> DriveReading in
+                do {
+                    let disk = try SmartDisk.find(name, physicalOnly: true)
+                    return DriveReading(id: disk.bsdName, report: try DriveReport.read(disk), error: nil, readAt: Date())
+                } catch {
+                    return DriveReading(id: name, report: nil, error: String(describing: error), readAt: Date())
+                }
+            }
+        return DriveScan(readings: readings, completedAt: Date())
+    }
+
     init(readings: [DriveReading], completedAt: Date) {
         let ids = readings.map { $0.report.flatMap { DriveSnapshot.stableID(for: $0.identity) } }
         let counts = ids.compactMap { $0 }.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }

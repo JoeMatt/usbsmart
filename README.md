@@ -194,7 +194,9 @@ its `diskN` changes. Drives without a unique identity are shown in the scan with
 
 **Export JSON** saves the last completed scan for all connected drives shown in the app.
 Run `usbsmart --json` for a fresh scan. The document has `schemaVersion`, `scannedAt`, and
-a `drives` array with one `ok`, `partial`, or `error` row per supported drive. Readable
+a `drives` array with one `ok`, `partial`, or `error` row per supported drive. Name disks before
+the option (`usbsmart disk9 disk12 --json`) to read only those: no command goes to any other
+drive, and a name that is not a supported whole disk becomes an `error` row. Readable
 reports include a stable hashed `driveId` when available, health and its source, and raw
 and normalized SMART values. Raw serial numbers and WWNs are omitted. An empty list means
 no supported disks were attached. The CLI returns 4 if any drive reports failure, 1 if a
@@ -220,6 +222,7 @@ Turn off **Scan every 5 minutes** in the menu to pause periodic scans. Press
 ### Prometheus and Grafana
 
 `usbsmart --metrics` reads connected supported drives and writes Prometheus text to stdout.
+As with `--json`, disk names before the option limit the read to those disks.
 It returns success when it emits metrics, even if a drive fails or a read is incomplete.
 Use `usbsmart_drive_health{state="failed"}` for failures and
 `usbsmart_drive_health{state="unknown"}` for inconclusive health. Each is 1 when active.

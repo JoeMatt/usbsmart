@@ -43,7 +43,14 @@ struct DrivesView: View {
                     ReportView(report: report, readAt: drive.readAt, isSample: model.isSample,
                                snapshot: drive.snapshot, scans: scans,
                                historyError: drive.machine == nil ? model.historyError : nil,
-                               machineName: drive.machineName)
+                               machineName: drive.machineName, asleep: drive.asleep)
+                } else if drive.status == .asleep {
+                    ContentUnavailableView {
+                        Label("This drive is asleep", systemImage: "moon.zzz")
+                    } description: {
+                        Text("Scheduled scans skip a drive macOS has put to sleep, so they don't spin it up.")
+                        Text("Click Refresh to read it now. That wakes it.")
+                    }
                 } else {
                     ContentUnavailableView {
                         Label("Could not read this drive", systemImage: "exclamationmark.triangle")
@@ -197,6 +204,7 @@ private struct ReportView: View {
     let scans: [DriveSnapshot]
     let historyError: String?
     var machineName: String? = nil
+    var asleep = false
 
     private var color: Color {
         switch report.verdict { case .passed: return .green; case .failed: return .red; case .unknown: return .orange }
@@ -306,7 +314,9 @@ private struct ReportView: View {
                         }.background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
-                Text("Read \(readAt.formatted(date: .abbreviated, time: .standard)). Refresh to read again.")
+                Text("Read \(readAt.formatted(date: .abbreviated, time: .standard)). "
+                     + (asleep ? "The drive is asleep, so scheduled scans leave it alone. Refresh reads it now and wakes it."
+                               : "Refresh to read again."))
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
         }

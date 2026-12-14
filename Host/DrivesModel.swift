@@ -66,6 +66,8 @@ final class DrivesModel: ObservableObject {
     private var session: DASession?
     private var pending: DispatchWorkItem?
     private var refreshAgain = false
+    /// Whether the scan queued behind the current one must read sleeping drives too.
+    private var refreshAgainWakes = false
     private static let scanInterval: TimeInterval = 5 * 60
     private var scanTimer: Timer?
     @Published var automaticScans = UserDefaults.standard.object(forKey: "automaticScans") as? Bool ?? true {
@@ -116,9 +118,11 @@ final class DrivesModel: ObservableObject {
         scanTimer?.invalidate()
         scanTimer = nil
         guard automaticScans, !isSample else { return }
+        // Scheduled scans leave a drive macOS has put to sleep alone: reading it would spin it
+        // up every five minutes. Refresh and a newly connected drive still read every drive.
         let timer = Timer(timeInterval: Self.scanInterval, repeats: true) { [weak self] _ in
             guard let self, !self.isReading, !self.drives.isEmpty else { return }
-            self.refresh()
+            self.refresh(skipAsleep: true)
         }
         timer.tolerance = 30
         RunLoop.main.add(timer, forMode: .common)
@@ -141,12 +145,16 @@ final class DrivesModel: ObservableObject {
         refreshRemote?()
     }
 
-    func refresh() {
+    func refresh(skipAsleep: Bool = false) {
         guard !isSample else { return }
-        guard !isReading else { refreshAgain = true; return }
+        guard !isReading else {
+            refreshAgain = true
+            refreshAgainWakes = refreshAgainWakes || !skipAsleep
+            return
+        }
         isReading = true
         reader.async { [weak self, historyURL] in
-            let scan = DriveScan.readConnected()
+            let scan = DriveScan.readConnected(skipAsleep: skipAsleep)
             var history = ScanHistory()
             var historyError: String?
             do {
@@ -162,12 +170,14 @@ final class DrivesModel: ObservableObject {
                 self.history = history
                 self.historyError = historyError
                 if self.refreshAgain {
+                    let wakes = self.refreshAgainWakes
                     self.refreshAgain = false
+                    self.refreshAgainWakes = false
                     self.isReading = false
-                    self.refresh()
+                    self.refresh(skipAsleep: !wakes)
                     return
                 }
-                self.drives = scan.readings
+                self.drives = scan.readings(keepingEarlierFrom: self.drives)
                 self.lastRefresh = scan.completedAt
                 self.selectVisibleDriveIfNeeded()
                 self.isReading = false

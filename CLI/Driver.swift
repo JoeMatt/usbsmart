@@ -237,6 +237,20 @@ final class SmartDisk {
             .compactMap { try? find($0, physicalOnly: true) }
     }
 
+    /// macOS's power state for the disk, from IOPowerManagement on the driver's service. A registry
+    /// read: nothing is sent to the drive. Nil when the registry doesn't say.
+    var powerState: (current: Int, max: Int)? {
+        guard let power = Self.property(service, "IOPowerManagement") as? [String: Any],
+              let current = (power["CurrentPowerState"] as? NSNumber)?.intValue,
+              let max = (power["MaxPowerState"] as? NSNumber)?.intValue else { return nil }
+        return (current, max)
+    }
+
+    /// True when macOS has the disk below full power, as it does once its disk-sleep timer has
+    /// spun the drive down. Any command sent then, even IDENTIFY DEVICE, makes macOS power the
+    /// drive up first, so a scan that must not wake drives skips it.
+    var isAsleep: Bool { powerState.map { $0.current < $0.max } ?? false }
+
     private static func isDriver(_ entry: io_registry_entry_t) -> Bool {
         (property(entry, "IOUserClass") as? String) == "USBSmartDevice"
     }

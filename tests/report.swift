@@ -164,6 +164,29 @@ struct ReportTests {
         check(emptyMetrics.contains("usbsmart_connected_drives 0\n") &&
               emptyMetrics.contains("usbsmart_scan_timestamp_seconds 1000\n") &&
               !emptyMetrics.contains("usbsmart_drive_health"), "An empty scan still reports count and freshness")
+        // A drive skipped because macOS had put it to sleep (--no-wake, the app's scheduled scans).
+        let dozing = DriveScan(readings: [
+            DriveReading(id: "disk9", report: report(data, thresholds), error: nil, readAt: first),
+            DriveReading(id: "disk12", report: nil, error: nil, readAt: second, asleep: true)
+        ], completedAt: second)
+        check(dozing.readings[1].status == .asleep && dozing.exitStatus == 0, "A sleeping drive is not a read error")
+        let dozingRows = (try JSONSerialization.jsonObject(with: try dozing.json()) as! [String: Any])["drives"] as! [[String: Any]]
+        check(dozingRows[1]["status"] as? String == "asleep" && dozingRows[1]["error"] == nil && dozingRows[1]["report"] == nil,
+              "Export a sleeping drive as asleep, with no report and no error")
+        let dozingMetrics = dozing.prometheusMetrics()
+        check(dozingMetrics.contains("usbsmart_drive_read_status{drive_id=\"bsd:disk12\",state=\"asleep\"} 1\n") &&
+              !dozingMetrics.contains("usbsmart_drive_health{drive_id=\"bsd:disk12\""),
+              "A sleeping drive has a read status but no health samples")
+        var dozingHistory = ScanHistory()
+        check(!dozingHistory.record([dozing.readings[1]]), "A skipped drive adds nothing to history")
+        // The app keeps a skipped drive's last report on screen, marked asleep, with its own read time.
+        let skipped = DriveScan(readings: [DriveReading(id: "disk12", report: nil, error: nil, readAt: second, asleep: true)],
+                                completedAt: second)
+        let kept = skipped.readings(keepingEarlierFrom: scan([("disk12", report(data, thresholds))], at: first).readings)
+        check(kept[0].asleep && kept[0].report != nil && kept[0].readAt == first && kept[0].status == .ok,
+              "Keep the last report of a sleeping drive")
+        check(skipped.readings(keepingEarlierFrom: scan([("disk12", nil)], at: first).readings)[0].status == .asleep &&
+              skipped.readings(keepingEarlierFrom: [])[0].status == .asleep, "With no earlier report, the drive stays asleep")
         for _ in 0..<ScanHistory.scansPerDrive { history.record(initial.readings) }
         check(history.drives[id]?.count == ScanHistory.scansPerDrive, "Cap retained history for each drive")
 

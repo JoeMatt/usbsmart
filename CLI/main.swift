@@ -22,7 +22,7 @@ let usage = """
       usbsmart <disk> [<disk> ...] --json | --metrics
                                        the same, but read only the named disks; no command
                                        is sent to any other drive
-      usbsmart --json | --metrics --no-wake
+      usbsmart [<disk> ...] --json | --metrics --no-wake
                                        skip any drive macOS has put to sleep instead of
                                        spinning it up; it gets status "asleep" and no report
       usbsmart <disk> --smartctl [smartctl options]
@@ -583,7 +583,8 @@ if wantJSON || wantMetrics {
           selfTestName == nil, !wantSelfTestStatus else {
         fail("\(option) is a scan of its own: of all connected supported drives, or of the disks named.\n\n" + usage, status: 2)
     }
-    let scan = arguments.isEmpty ? DriveScan.readConnected() : DriveScan.read(named: arguments)
+    let scan = arguments.isEmpty ? DriveScan.readConnected(skipAsleep: wantNoWake)
+                                 : DriveScan.read(named: arguments, skipAsleep: wantNoWake)
     if wantMetrics {
         do { try FileHandle.standardOutput.write(contentsOf: Data(scan.prometheusMetrics(scanWide: arguments.isEmpty).utf8)) }
         catch { fail("Could not write metrics. \(error)") }

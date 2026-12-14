@@ -143,8 +143,8 @@ struct DriveScan {
     /// disk that took its name, is not reported as read.
     ///
     /// `driveId` is checked for duplicates only among the disks named: checking the others would
-    /// mean reading them, which is what naming disks avoids.
-    static func read(named names: [String]) -> DriveScan {
+    /// mean reading them, which is what naming disks avoids. `skipAsleep` works as in `readConnected`.
+    static func read(named names: [String], skipAsleep: Bool = false) -> DriveScan {
         var seen = Set<String>()
         let observed = names
             .map { $0.hasPrefix("/dev/") ? String($0.dropFirst(5)) : $0 }
@@ -152,6 +152,9 @@ struct DriveScan {
             .map { name -> (UInt64?, DriveReading) in
                 do {
                     let disk = try SmartDisk.find(name, physicalOnly: true)
+                    if skipAsleep, disk.isAsleep {
+                        return (disk.registryID, DriveReading(id: disk.bsdName, report: nil, error: nil, readAt: Date(), asleep: true))
+                    }
                     return (disk.registryID, DriveReading(id: disk.bsdName, report: try DriveReport.read(disk), error: nil, readAt: Date()))
                 } catch {
                     return (nil, DriveReading(id: name, report: nil, error: String(describing: error), readAt: Date()))

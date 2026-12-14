@@ -206,7 +206,8 @@ three cases.
 Add `--no-wake` to leave sleeping drives alone: a drive macOS has put to sleep (its disk-sleep
 timer, "Put hard disks to sleep when possible") gets an `asleep` row with no report, and no
 command is sent to it. Any command, even IDENTIFY DEVICE, would make macOS spin the drive up
-first. An `asleep` row does not change the exit status.
+first. An `asleep` row does not change the exit status. It works with disk names too
+(`usbsmart disk9 --json --no-wake`).
 
 ### Menu bar monitor
 

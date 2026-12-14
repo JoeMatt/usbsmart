@@ -151,7 +151,7 @@ struct DriverSettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Set up the driver").font(.title2.bold())
             Text("Keep USBSmart in Applications. Click Activate, then approve USBSmart under System Settings → General → Login Items & Extensions → Driver Extensions.")
-            Text("Activating or deactivating can disconnect drives the driver matches, so USBSmart asks to unmount their volumes first. Your Mac's security settings stay as they are.")
+            Text("Unplug supported drives before you activate, and plug them back in afterwards. USBSmart checks, and asks to unmount their volumes before it deactivates. Your Mac's security settings stay as they are.")
             HStack {
                 Button("Activate driver") { extensionModel.activate() }
                 Button("Deactivate driver") { extensionModel.deactivate() }

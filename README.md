@@ -168,8 +168,9 @@ disk, read-write, exactly as it does without this driver.
 
 [Download the latest USBSmart release](https://github.com/JoeMatt/usbsmart/releases/latest).
 Drag USBSmart into Applications. Open Driver Setup, activate the driver, then approve it in
-System Settings. Activating or deactivating can disconnect a supported drive that is in use,
-so the app first asks to unmount the volumes on those drives. The app requires
+System Settings. Unplug supported drives before activating and plug them back in afterwards:
+the app checks, and asks before going ahead with one attached. Before deactivating it asks
+to unmount the volumes on those drives. The app requires
 macOS 14 or later and runs without a developer account or Xcode.
 
 USBSmart checks for signed updates automatically. You can also choose **Check for Updates…**
@@ -308,9 +309,10 @@ keeps the installed one.
 
 To remove it: `open /Applications/USBSmart.app --args --deactivate`, then delete the app.
 
-Both `--activate` and `--deactivate` stop to ask before unmounting volumes on drives the
-driver matches, and change nothing if a volume will not unmount. Add `--force` to skip that
-check, for a Mac where the drives are already unavailable.
+`--activate` stops to ask when a drive the driver matches is attached, and both it and
+`--deactivate` stop to ask before unmounting volumes on those drives, changing nothing if a
+volume will not unmount. Add `--force` to skip those checks, for a Mac where the drives are
+already unavailable.
 
 ## Use
 
@@ -431,9 +433,10 @@ moving data over UAS.
   restart unattended: `open /Applications/USBSmart.app --args --deactivate`.
 - Activating or deactivating the driver while a matched drive is mounted can disconnect it
   without a clean unmount. The same report's logs show this on activation and on
-  deactivation; the volumes checked clean afterwards. The app now unmounts those volumes
-  first. That has not been tested on a Mac where the disconnect happens, and it does not
-  prevent a drive being left without a driver.
+  deactivation; the volumes checked clean afterwards. The app now asks for matched drives to
+  be unplugged before it activates, so there is nothing to hand over, and unmounts their
+  volumes before it deactivates. Neither has been tested on a Mac where the disconnect
+  happens, and neither helps a drive that is attached when the Mac starts up.
 
 ## Layout
 

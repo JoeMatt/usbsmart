@@ -103,7 +103,7 @@ struct DriveReading: Identifiable {
     enum Status: String, CaseIterable { case ok, partial, error, asleep }
 
     var status: Status {
-        guard let snapshot else { return asleep ? .asleep : .error }
+        guard let snapshot else { return asleep && error == nil ? .asleep : .error }
         return snapshot.issues.isEmpty ? .ok : .partial
     }
 
@@ -188,12 +188,13 @@ struct DriveScan {
     }
 
     /// The readings to show after a scan that skipped sleeping drives: a skipped drive keeps its
-    /// last report from `previous`, with that report's read time, marked asleep. A drive with no
-    /// earlier report stays an asleep row.
+    /// last reading from `previous` (a report, or the error of a failed read, with its read time),
+    /// marked asleep. A drive with no earlier reading stays an asleep row.
     func readings(keepingEarlierFrom previous: [DriveReading]) -> [DriveReading] {
         readings.map { reading in
             guard reading.asleep, reading.report == nil,
-                  var earlier = previous.first(where: { $0.id == reading.id && $0.report != nil }) else { return reading }
+                  var earlier = previous.first(where: { $0.id == reading.id && ($0.report != nil || $0.error != nil) })
+            else { return reading }
             earlier.asleep = true
             return earlier
         }

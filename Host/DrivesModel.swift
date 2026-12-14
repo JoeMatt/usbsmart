@@ -62,7 +62,8 @@ final class DrivesModel: ObservableObject {
     private let historyURL = URL.applicationSupportDirectory
         .appendingPathComponent("com.joemattiello.USBSmart", isDirectory: true)
         .appendingPathComponent("history-v1.json")
-    private let reader = DispatchQueue(label: "com.joemattiello.USBSmart.reader", qos: .userInitiated)
+    /// Each read sets its own QoS: Refresh and a new drive are userInitiated, scheduled scans utility.
+    private let reader = DispatchQueue(label: "com.joemattiello.USBSmart.reader")
     private var session: DASession?
     private var pending: DispatchWorkItem?
     private var refreshAgain = false
@@ -122,6 +123,10 @@ final class DrivesModel: ObservableObject {
         // up every five minutes. Refresh and a newly connected drive still read every drive.
         let timer = Timer(timeInterval: Self.scanInterval, repeats: true) { [weak self] _ in
             guard let self, !self.isReading, !self.drives.isEmpty else { return }
+            // Every drive asleep and none added or removed: nothing to read, so no thread, no
+            // history file and no redraw. A registry read, no drive I/O.
+            let disks = SmartDisk.all()
+            if disks.allSatisfy(\.isAsleep), disks.map(\.bsdName) == self.drives.map(\.id) { return }
             self.refresh(skipAsleep: true)
         }
         timer.tolerance = 30
@@ -153,7 +158,7 @@ final class DrivesModel: ObservableObject {
             return
         }
         isReading = true
-        reader.async { [weak self, historyURL] in
+        reader.async(qos: skipAsleep ? .utility : .userInitiated, flags: .enforceQoS) { [weak self, historyURL] in
             let scan = DriveScan.readConnected(skipAsleep: skipAsleep)
             var history = ScanHistory()
             var historyError: String?

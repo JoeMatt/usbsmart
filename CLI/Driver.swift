@@ -246,10 +246,13 @@ final class SmartDisk {
         return (current, max)
     }
 
-    /// True when macOS has the disk below full power, as it does once its disk-sleep timer has
-    /// spun the drive down. Any command sent then, even IDENTIFY DEVICE, makes macOS power the
-    /// drive up first, so a scan that must not wake drives skips it.
-    var isAsleep: Bool { powerState.map { $0.current < $0.max } ?? false }
+    /// True when macOS has spun the drive down. An idle disk steps down in 20-second stages:
+    /// Active (4), Idle (3), Standby (2), Sleep (1); kSBCPowerState* in IOSCSIBlockCommandsDevice.h.
+    /// Measured on a Seagate Portable: a read at Idle took 0.4 s with no spin-up, at Standby 2.4 s
+    /// and at Sleep 3.8 s, each with one. Any command sent at Standby or below, even IDENTIFY
+    /// DEVICE, makes macOS spin the drive up first, so a scan that must not wake drives skips it.
+    var isAsleep: Bool { powerState.map { $0.current <= Self.standbyPowerState } ?? false }
+    private static let standbyPowerState = 2
 
     private static func isDriver(_ entry: io_registry_entry_t) -> Bool {
         (property(entry, "IOUserClass") as? String) == "USBSmartDevice"

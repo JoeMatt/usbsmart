@@ -222,7 +222,11 @@ Turn off **Scan every 5 minutes** in the menu to pause periodic scans. Press
 ### Prometheus and Grafana
 
 `usbsmart --metrics` reads connected supported drives and writes Prometheus text to stdout.
-As with `--json`, disk names before the option limit the read to those disks.
+As with `--json`, disk names before the option limit the read to those disks. Output for named
+disks leaves out `usbsmart_scan_timestamp_seconds` and `usbsmart_connected_drives`, so one file
+per disk (`usbsmart-disk9.prom`, …) can sit in the same textfile directory; Node Exporter's
+`node_textfile_mtime_seconds` then shows each file's age. A named read checks `drive_id` for
+duplicates only among the disks named.
 It returns success when it emits metrics, even if a drive fails or a read is incomplete.
 Use `usbsmart_drive_health{state="failed"}` for failures and
 `usbsmart_drive_health{state="unknown"}` for inconclusive health. Each is 1 when active.

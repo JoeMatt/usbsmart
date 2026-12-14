@@ -585,7 +585,7 @@ if wantJSON || wantMetrics {
     }
     let scan = arguments.isEmpty ? DriveScan.readConnected() : DriveScan.read(named: arguments)
     if wantMetrics {
-        do { try FileHandle.standardOutput.write(contentsOf: Data(scan.prometheusMetrics().utf8)) }
+        do { try FileHandle.standardOutput.write(contentsOf: Data(scan.prometheusMetrics(scanWide: arguments.isEmpty).utf8)) }
         catch { fail("Could not write metrics. \(error)") }
         exit(0)
     }

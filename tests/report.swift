@@ -193,6 +193,10 @@ struct ReportTests {
               named.readings[0].error?.contains("no such disk") == true && named.exitStatus == 1,
               "A named disk that does not exist is one error row, not a skipped one")
         check(DriveScan.read(named: []).readings.isEmpty, "No names, no rows")
+        let perDisk = current.prometheusMetrics(scanWide: false)
+        check(!perDisk.contains("usbsmart_scan_timestamp_seconds") && !perDisk.contains("usbsmart_connected_drives") &&
+              perDisk.contains("usbsmart_drive_health{\(labels),state=\"failed\"} 1\n"),
+              "Per-disk metrics leave out the unlabeled scan-wide samples and keep the drive's own")
         for _ in 0..<ScanHistory.scansPerDrive { history.record(initial.readings) }
         check(history.drives[id]?.count == ScanHistory.scansPerDrive, "Cap retained history for each drive")
 

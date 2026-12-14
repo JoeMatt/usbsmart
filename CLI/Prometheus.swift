@@ -24,7 +24,9 @@ private struct MetricSample {
 
 extension DriveScan {
     /// Prometheus text exposition, also usable by the Node Exporter textfile collector.
-    func prometheusMetrics() -> String {
+    /// `scanWide: false` leaves out the two unlabeled samples that describe the whole scan, so
+    /// files written for different disks (usbsmart <disk> --metrics) can sit side by side.
+    func prometheusMetrics(scanWide: Bool = true) -> String {
         var lines: [String] = []
         func gauge(_ suffix: String, _ help: String, _ samples: [MetricSample]) {
             guard !samples.isEmpty else { return }
@@ -39,12 +41,14 @@ extension DriveScan {
             (reading: reading, labels: [("drive_id", reading.snapshot?.driveId ?? "bsd:\(reading.id)")])
         }
 
-        gauge("scan_timestamp_seconds", "Unix time when the SMART scan completed.", [
-            MetricSample(Int64(completedAt.timeIntervalSince1970))
-        ])
-        gauge("connected_drives", "Number of drives in this scan: every connected drive attached to the USBSmart driver, or the disks named on the command line.", [
-            MetricSample(drives.count)
-        ])
+        if scanWide {
+            gauge("scan_timestamp_seconds", "Unix time when the SMART scan completed.", [
+                MetricSample(Int64(completedAt.timeIntervalSince1970))
+            ])
+            gauge("connected_drives", "Number of connected drives attached to the USBSmart driver.", [
+                MetricSample(drives.count)
+            ])
+        }
         gauge("drive_info", "Drive identity and current BSD disk name.", drives.map { reading, labels in
             MetricSample(1, labels: labels + [
                 ("disk", reading.id),

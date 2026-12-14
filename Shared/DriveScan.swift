@@ -138,20 +138,30 @@ struct DriveScan {
     /// Reads only the named disks, in the order given, so a caller can read one drive without
     /// sending a command to any other. A name repeated (with or without /dev/) is read once. A
     /// name that is not a whole disk the driver is attached to becomes an error row, so the
-    /// document still has one row per name.
+    /// document still has one row per name. As in `readConnected`, each disk is looked up again
+    /// afterwards (a registry lookup, no drive I/O), so a drive removed during the read, or another
+    /// disk that took its name, is not reported as read.
+    ///
+    /// `driveId` is checked for duplicates only among the disks named: checking the others would
+    /// mean reading them, which is what naming disks avoids.
     static func read(named names: [String]) -> DriveScan {
         var seen = Set<String>()
-        let readings = names
+        let observed = names
             .map { $0.hasPrefix("/dev/") ? String($0.dropFirst(5)) : $0 }
             .filter { seen.insert($0).inserted }
-            .map { name -> DriveReading in
+            .map { name -> (UInt64?, DriveReading) in
                 do {
                     let disk = try SmartDisk.find(name, physicalOnly: true)
-                    return DriveReading(id: disk.bsdName, report: try DriveReport.read(disk), error: nil, readAt: Date())
+                    return (disk.registryID, DriveReading(id: disk.bsdName, report: try DriveReport.read(disk), error: nil, readAt: Date()))
                 } catch {
-                    return DriveReading(id: name, report: nil, error: String(describing: error), readAt: Date())
+                    return (nil, DriveReading(id: name, report: nil, error: String(describing: error), readAt: Date()))
                 }
             }
+        let readings = observed.map { registryID, reading -> DriveReading in
+            guard let registryID, (try? SmartDisk.find(reading.id, physicalOnly: true))?.registryID != registryID else { return reading }
+            return DriveReading(id: reading.id, report: nil, error: "\(reading.id): the disk was removed or replaced during the read.",
+                                readAt: reading.readAt)
+        }
         return DriveScan(readings: readings, completedAt: Date())
     }
 

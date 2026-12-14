@@ -55,7 +55,7 @@ Seagate ST8000DM004.
 | SMART RETURN STATUS (the drive's own pass/fail verdict) | the command completes, but this bridge does not hand back the drive's registers, so the verdict is worked out from the thresholds instead (smartctl does the same) |
 | `--smartctl` hand-off | works with smartmontools 7.5 |
 | Additional SAT bridges | See the compatibility list in Driver Setup |
-| UAS bridges | not tried |
+| UAS bridges | works on one: a Seagate Portable (`0bc2:2344`), run by Apple's `IOUSBMassStorageUASDriver`, read the same pages as the bulk-only bridges |
 | NVMe drives behind a JMicron JMS583 | built from a hardware report in [issue 1](https://github.com/JoeMatt/usbsmart/issues/1); not yet run with this driver. See NVMe drives below |
 
 ## How it works
@@ -386,6 +386,8 @@ for every match, except entries marked `"protocol": "jmicron-nvme"`.
 | `152d:0567`, `152d:0577`, `152d:0578`, `152d:0579`, `152d:0580` | JMicron SATA | Untested candidates |
 | `152d:1561` | JMicron JMS561 (Sabrent SATA dock) | SMART reads verified on four bays |
 | `152d:0583` | JMicron JMS583 (SATA mode) | Verified on hardware |
+| `0bc2:2344` | Seagate Portable (UAS) | Verified on hardware |
+| `1e91:a0a1` | OWC Mercury On-The-Go Pro | Verified on hardware |
 | `1759:5000`, `1759:5002`, `1759:5100` | LucidPort SATA | Untested candidates |
 | `152d:0562` revision `0208`, `152d:a583` | JMicron JMS583 NVMe | NVMe candidates; the first was read on hardware by a fork, neither yet with this driver |
 
@@ -393,7 +395,7 @@ The catalog also includes exact USB IDs from a pinned
 [smartmontools bridge database snapshot](https://github.com/smartmontools/smartmontools/blob/3e35033664efd115a1ca523701f9f41a10b94b6b/drivedb/drivedb.h).
 The imported entries use plain `-d sat` without a firmware restriction, warning, or conflicting
 mode. Each imported ID is a candidate until tested through Apple's `UserSendCDB`. UAS operation
-remains unverified. The driver matches exact IDs individually.
+is verified on one bridge (`0bc2:2344`). The driver matches exact IDs individually.
 
 To add a bridge, add its exact USB vendor/product pair to `bridges.json` with `verified: false`,
 then run `python3 scripts/generate-bridges.py`. Bump the driver version, rebuild and activate,

@@ -6,8 +6,8 @@
 //
 //  Launch arguments: `--activate` or `--deactivate` submit that request at launch, so the
 //  driver can be installed from a terminal; the approval in System Settings is still the
-//  user's. Either one first asks to unmount volumes on the drives the driver matches;
-//  `--force` skips that check.
+//  user's. Activating first asks for the drives the driver matches to be unplugged, and
+//  either one asks to unmount volumes on them; `--force` skips those checks.
 //
 
 import AppKit
@@ -54,11 +54,34 @@ final class ExtensionModel: NSObject, ObservableObject, OSSystemExtensionRequest
         driverState = entries.isEmpty ? "Driver is not registered." : entries.joined(separator: "\n")
     }
 
-    /// `force` skips the check for mounted volumes (the `--force` launch argument).
+    /// `force` skips the checks for attached drives and mounted volumes (the `--force` launch
+    /// argument).
     func activate(force: Bool = false) {
-        whenSafe(to: "activate", force: force) {
+        let submit = {
             self.submit(OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: driverIdentifier,
                                                                    queue: .main), label: "Activating")
+        }
+        let attached = force ? [] : attachedMatchedBridges()
+        guard !attached.isEmpty else { return submit() }
+
+        // A drive attached now would be handed from macOS's driver to this one as it loads. On
+        // one Mac that left a drive with no driver. A drive plugged in afterwards is not handed over.
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Unplug \(attached.count == 1 ? "this drive" : "these drives") before activating?"
+        alert.informativeText = attached.joined(separator: "\n")
+            + "\n\nActivating while a supported drive is attached makes macOS switch its disk driver "
+            + "on the spot. On some Macs that disconnects the drive, and one was left unusable until "
+            + "the driver was deactivated. Eject these in Finder, unplug them, then click Check Again. "
+            + "Plug them back in once the driver is active."
+        alert.addButton(withTitle: "Check Again")
+        alert.addButton(withTitle: "Activate Anyway")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: activate()
+        case .alertSecondButtonReturn: whenSafe(to: "activate", force: false, change: submit)
+        default: report("Cancelled. The driver was not changed.")
         }
     }
 

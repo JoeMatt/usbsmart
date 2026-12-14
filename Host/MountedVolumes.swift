@@ -2,9 +2,10 @@
 //  MountedVolumes.swift
 //
 //  Activating or deactivating the driver can replace the disk driver under a drive that is in
-//  use. On at least one Mac that unmounted its volumes without warning, mid-write (issue 21).
-//  The app therefore looks for mounted volumes on the bridges the driver matches before either
-//  request, and unmounts them first.
+//  use. On at least one Mac that unmounted its volumes without warning, mid-write, and left one
+//  drive with no driver at all (issue 21). Before activating, the app therefore asks for the
+//  bridges the driver matches to be unplugged, so nothing is handed over; before either
+//  request it unmounts any volumes still mounted on them.
 //
 
 import DiskArbitration
@@ -37,18 +38,42 @@ func mountedVolumesOnMatchedBridges() -> [MountedVolume] {
     return found
 }
 
+/// The catalog bridges that are attached right now, whether or not anything on them is
+/// mounted, by name. A bridge that is attached when the driver loads is handed from macOS's
+/// disk driver to this one on the spot; one that is plugged in later is simply matched.
+func attachedMatchedBridges(in catalog: [BridgeDefinition] = bridgeCatalog) -> [String] {
+    var iterator: io_iterator_t = IO_OBJECT_NULL
+    guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"),
+                                       &iterator) == KERN_SUCCESS else { return [] }
+    defer { IOObjectRelease(iterator) }
+    var names: [String] = []
+    while true {
+        let device = IOIteratorNext(iterator)
+        guard device != IO_OBJECT_NULL else { break }
+        if let bridge = catalogEntry(for: device, in: catalog) ?? nil { names.append(bridge.name) }
+        IOObjectRelease(device)
+    }
+    return names
+}
+
+/// The catalog entry for a USB device, or nil when `entry` is not a USB device or not listed.
+private func catalogEntry(for entry: io_registry_entry_t,
+                          in catalog: [BridgeDefinition] = bridgeCatalog) -> BridgeDefinition?? {
+    guard let vendor = number(entry, "idVendor"), let product = number(entry, "idProduct") else { return nil }
+    let revision = number(entry, "bcdDevice")
+    return .some(catalog.first {
+        $0.vendor == vendor && $0.product == product && ($0.revision == nil || $0.revision == revision)
+    })
+}
+
 /// Walks up from `entry` (released here) to the USB device it belongs to, and returns that
 /// device's catalog entry, if it has one.
 private func matchedBridge(above entry: io_registry_entry_t) -> BridgeDefinition? {
     var current = entry
     defer { IOObjectRelease(current) }
     while true {
-        if let vendor = number(current, "idVendor"), let product = number(current, "idProduct") {
-            let revision = number(current, "bcdDevice")
-            return bridgeCatalog.first {
-                $0.vendor == vendor && $0.product == product && ($0.revision == nil || $0.revision == revision)
-            }
-        }
+        // The first USB device on the way up decides it, listed or not.
+        if let found = catalogEntry(for: current) { return found }
         var parent: io_registry_entry_t = IO_OBJECT_NULL
         guard IORegistryEntryGetParentEntry(current, kIOServicePlane, &parent) == KERN_SUCCESS,
               parent != IO_OBJECT_NULL else { return nil }

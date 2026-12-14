@@ -7,18 +7,11 @@ private enum MonitorStatus {
     init(_ model: DrivesModel) {
         let drives = model.allDrives
         if drives.contains(where: { $0.report?.verdict == .failed }) { self = .failed }
-        else if drives.contains(where: Self.needsAttention) { self = .attention }
+        else if drives.contains(where: { $0.report?.verdict != .passed || $0.status == .partial }) { self = .attention }
         else if model.isReading { self = .reading }
         else if !drives.isEmpty { self = .passed }
         else if model.lastRefresh != nil { self = .empty }
         else { self = .waiting }
-    }
-
-    /// Not passed, or read only in part. A sleeping drive with no report yet is just waiting.
-    private static func needsAttention(_ drive: DriveReading) -> Bool {
-        if drive.status == .partial { return true }
-        guard let report = drive.report else { return drive.status != .asleep }
-        return report.verdict != .passed
     }
 
     var title: String {

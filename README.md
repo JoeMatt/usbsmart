@@ -236,7 +236,9 @@ Use `usbsmart_drive_health{state="failed"}` for failures and
 `usbsmart_drive_health{state="unknown"}` for inconclusive health. Each is 1 when active.
 `usbsmart_drive_read_status{state="error"}` tracks read errors separately. With `--no-wake`, a
 sleeping drive has only `usbsmart_drive_info` and `usbsmart_drive_read_status{state="asleep"}`,
-under a `bsd:` drive ID, since its identity was not read.
+under a `bsd:` drive ID, since its identity was not read. Its `drive_health` series pauses while
+it sleeps, so alert on `max_over_time(usbsmart_drive_health{state="failed"}[1d]) == 1` to keep a
+failure visible until the drive has been read again. The exit status ignores sleeping drives.
 
 For a Mac that already runs [Node Exporter](https://github.com/prometheus/node_exporter#textfile-collector),
 set its `--collector.textfile.directory` to the directory below. Run this as the same

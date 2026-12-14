@@ -168,7 +168,8 @@ disk, read-write, exactly as it does without this driver.
 
 [Download the latest USBSmart release](https://github.com/JoeMatt/usbsmart/releases/latest).
 Drag USBSmart into Applications. Open Driver Setup, activate the driver, then approve it in
-System Settings. Eject any mounted volumes before reconnecting the dock. The app requires
+System Settings. Activating or deactivating can disconnect a supported drive that is in use,
+so the app first asks to unmount the volumes on those drives. The app requires
 macOS 14 or later and runs without a developer account or Xcode.
 
 USBSmart checks for signed updates automatically. You can also choose **Check for Updates…**
@@ -307,6 +308,10 @@ keeps the installed one.
 
 To remove it: `open /Applications/USBSmart.app --args --deactivate`, then delete the app.
 
+Both `--activate` and `--deactivate` stop to ask before unmounting volumes on drives the
+driver matches, and change nothing if a volume will not unmount. Add `--force` to skip that
+check, for a Mac where the drives are already unavailable.
+
 ## Use
 
 ```
@@ -424,6 +429,10 @@ moving data over UAS.
   reproduced. No setting keeps the driver from claiming drives during boot. Until this is
   understood, deactivate the driver on a Mac that has to restart unattended:
   `open /Applications/USBSmart.app --args --deactivate`.
+- Activating or deactivating the driver while a matched drive is mounted can disconnect it
+  without a clean unmount. The same report saw this on activation and on deactivation; the
+  volumes checked clean afterwards. The app now unmounts those volumes first. It has not been
+  tested against that takeover itself, which does not happen on the Macs this is developed on.
 
 ## Layout
 

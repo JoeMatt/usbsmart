@@ -8,7 +8,7 @@
 import DriveLink
 import Foundation
 
-let toolVersion = "0.7.6"
+let toolVersion = "0.7.7"
 
 let usage = """
     usbsmart \(toolVersion): SMART data and self-tests for SATA drives in USB docks.

@@ -120,4 +120,5 @@ let bridgeCatalog: [BridgeDefinition] = [
     BridgeDefinition(name: "Seagate Portable", vendor: 0x0bc2, product: 0x2344, verified: true),
     BridgeDefinition(name: "OWC Mercury On-The-Go Pro", vendor: 0x1e91, product: 0xa0a1, verified: true),
     BridgeDefinition(name: "Seagate Expansion Desk", vendor: 0x0bc2, product: 0x331a, verified: false),
+    BridgeDefinition(name: "Seagate Expansion HDD", vendor: 0x0bc2, product: 0x2038, verified: false),
 ]

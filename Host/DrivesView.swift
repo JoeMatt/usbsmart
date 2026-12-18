@@ -202,17 +202,9 @@ struct DriverSettingsView: View {
 
 /// What closing the last window does (see MenuBarMode.swift).
 private struct GeneralSettingsView: View {
-    @AppStorage(USBSmartAppDelegate.closeBehaviorKey) private var closeBehavior = ""
-
     var body: some View {
         Form {
-            Picker("When I close the last window", selection: $closeBehavior) {
-                Text("Ask me").tag("")
-                Text("Keep it in the menu bar").tag(MenuBarMode.keepInMenuBar)
-                Text("Quit").tag(MenuBarMode.quit)
-            }
-            Text("In the menu bar, USBSmart has no Dock icon and no ⌘-Tab entry until you open its window again.")
-                .font(.caption).foregroundStyle(.secondary)
+            CloseBehaviorControls(store: USBSmartAppDelegate.menuBarMode.store)
         }
         .padding(24).frame(width: 520)
     }

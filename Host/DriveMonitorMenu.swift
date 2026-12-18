@@ -75,6 +75,9 @@ struct DriveMonitorMenu: View {
             Toggle("Scan every 5 minutes", isOn: $model.automaticScans)
         }
 
+        Menu("When the Last Window Closes") {
+            CloseBehaviorControls(store: USBSmartAppDelegate.menuBarMode.store, inMenu: true)
+        }
         Divider()
         Button("Quit USBSmart") { NSApp.terminate(nil) }
     }

@@ -211,8 +211,10 @@ first. An `asleep` row does not change the exit status. It works with disk names
 
 ### Menu bar monitor
 
-USBSmart puts a SMART status icon in the macOS menu bar. Closing the window leaves
-the monitor running. Click the icon to see each drive's verdict, open its report, or
+USBSmart puts a SMART status icon in the macOS menu bar. The first time you close the
+window, USBSmart asks whether to keep running in the menu bar or quit, and remembers the
+answer (change it under Settings → General). In the menu bar it has no Dock icon and no
+Command–Tab entry until you open the window again. Click the icon to see each drive's verdict, open its report, or
 refresh. A drive with an unknown verdict or an incomplete read gets an attention
 icon. While the app runs, it scans connected drives every five minutes by default.
 These scans skip a drive macOS has put to sleep, since any command would spin it up again; it

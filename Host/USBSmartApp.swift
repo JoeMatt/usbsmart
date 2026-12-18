@@ -177,7 +177,18 @@ final class ExtensionModel: NSObject, ObservableObject, OSSystemExtensionRequest
 }
 
 final class USBSmartAppDelegate: NSObject, NSApplicationDelegate {
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    static let closeBehaviorKey = "closeBehavior"
+    /// Closing the last window: stay in the menu bar without a Dock icon, or quit (see MenuBarMode.swift).
+    /// The menu bar item is always shown, so there is no on/off key.
+    static let menuBarMode = MenuBarMode(appName: "USBSmart", choiceKey: closeBehaviorKey, menuBarKey: nil)
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.menuBarMode.start()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        Self.menuBarMode.lastWindowClosed()
+    }
 }
 
 @main

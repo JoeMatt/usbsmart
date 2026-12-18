@@ -91,7 +91,10 @@ struct DrivesView: View {
                 Button { exportScan() } label: { Label("Export JSON", systemImage: "square.and.arrow.up") }
                     .disabled(model.shownScanDate == nil || model.isReading || model.isSample)
                 SettingsLink { Label("Driver setup", systemImage: "gearshape") }
-                Button { dismissWindow(id: driveMonitorWindowID) } label: {
+                Button {
+                    USBSmartAppDelegate.menuBarMode.chooseMenuBarIfUnset()
+                    dismissWindow(id: driveMonitorWindowID)
+                } label: {
                     Label("Close to Menu Bar", systemImage: "xmark")
                 }
             }
@@ -147,6 +150,7 @@ struct DriverSettingsView: View {
 
     var body: some View {
         TabView {
+            GeneralSettingsView().tabItem { Label("General", systemImage: "menubar.rectangle") }
             driver.tabItem { Label("Driver", systemImage: "gearshape") }
             RemoteSettingsView(appName: "USBSmart", hosting: remote.hosting, machines: remote.machines)
                 .frame(width: 520, height: 460)
@@ -193,6 +197,24 @@ struct DriverSettingsView: View {
             }.frame(height: 190)
         }.padding(24).frame(width: 520)
             .onAppear { extensionModel.checkStatus() }
+    }
+}
+
+/// What closing the last window does (see MenuBarMode.swift).
+private struct GeneralSettingsView: View {
+    @AppStorage(USBSmartAppDelegate.closeBehaviorKey) private var closeBehavior = ""
+
+    var body: some View {
+        Form {
+            Picker("When I close the last window", selection: $closeBehavior) {
+                Text("Ask me").tag("")
+                Text("Keep it in the menu bar").tag(MenuBarMode.keepInMenuBar)
+                Text("Quit").tag(MenuBarMode.quit)
+            }
+            Text("In the menu bar, USBSmart has no Dock icon and no ⌘-Tab entry until you open its window again.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(24).frame(width: 520)
     }
 }
 

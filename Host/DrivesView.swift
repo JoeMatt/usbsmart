@@ -91,7 +91,10 @@ struct DrivesView: View {
                 Button { exportScan() } label: { Label("Export JSON", systemImage: "square.and.arrow.up") }
                     .disabled(model.shownScanDate == nil || model.isReading || model.isSample)
                 SettingsLink { Label("Driver setup", systemImage: "gearshape") }
-                Button { dismissWindow(id: driveMonitorWindowID) } label: {
+                Button {
+                    USBSmartAppDelegate.menuBarMode.closeToMenuBar()
+                    dismissWindow(id: driveMonitorWindowID)
+                } label: {
                     Label("Close to Menu Bar", systemImage: "xmark")
                 }
             }
@@ -147,6 +150,7 @@ struct DriverSettingsView: View {
 
     var body: some View {
         TabView {
+            GeneralSettingsView().tabItem { Label("General", systemImage: "menubar.rectangle") }
             driver.tabItem { Label("Driver", systemImage: "gearshape") }
             RemoteSettingsView(appName: "USBSmart", hosting: remote.hosting, machines: remote.machines)
                 .frame(width: 520, height: 460)
@@ -193,6 +197,16 @@ struct DriverSettingsView: View {
             }.frame(height: 190)
         }.padding(24).frame(width: 520)
             .onAppear { extensionModel.checkStatus() }
+    }
+}
+
+/// What closing the last window does (see MenuBarMode.swift).
+private struct GeneralSettingsView: View {
+    var body: some View {
+        Form {
+            CloseBehaviorControls(store: USBSmartAppDelegate.menuBarMode.store)
+        }
+        .padding(24).frame(width: 520)
     }
 }
 

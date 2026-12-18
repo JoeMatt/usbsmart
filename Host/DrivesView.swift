@@ -92,7 +92,7 @@ struct DrivesView: View {
                     .disabled(model.shownScanDate == nil || model.isReading || model.isSample)
                 SettingsLink { Label("Driver setup", systemImage: "gearshape") }
                 Button {
-                    USBSmartAppDelegate.menuBarMode.chooseMenuBarIfUnset()
+                    USBSmartAppDelegate.menuBarMode.closeToMenuBar()
                     dismissWindow(id: driveMonitorWindowID)
                 } label: {
                     Label("Close to Menu Bar", systemImage: "xmark")

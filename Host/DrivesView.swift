@@ -204,6 +204,7 @@ struct DriverSettingsView: View {
 private struct GeneralSettingsView: View {
     var body: some View {
         Form {
+            MenuIconPicker()
             CloseBehaviorControls(store: USBSmartAppDelegate.menuBarMode.store)
         }
         .padding(24).frame(width: 520)

@@ -36,12 +36,38 @@ private enum MonitorStatus {
     }
 }
 
+enum MenuIconStyle: String, CaseIterable {
+    case filled = "Filled"
+    case outline = "Outline"
+    case color = "Color"
+
+    static let initial = MenuIconStyle.outline
+
+    var image: Image {
+        Image("MenuUSBSmart" + rawValue)
+    }
+}
+
+struct MenuIconPicker: View {
+    @AppStorage("menuIconStyle") private var style = MenuIconStyle.initial
+
+    var body: some View {
+        Picker("Menu bar icon style", selection: $style) {
+            ForEach(MenuIconStyle.allCases, id: \.self) { choice in
+                Text(choice.rawValue).tag(choice)
+            }
+        }
+    }
+}
+
 struct DriveMonitorLabel: View {
+    @AppStorage("menuIconStyle") private var style = MenuIconStyle.initial
     @ObservedObject var model: DrivesModel
 
     var body: some View {
         let status = MonitorStatus(model)
-        Image(systemName: status.symbol)
+        (status == .failed || status == .attention || status == .reading
+            ? Image(systemName: status.symbol) : style.image)
             .accessibilityLabel("USBSmart: \(status.title)")
     }
 }

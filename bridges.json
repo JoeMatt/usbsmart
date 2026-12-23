@@ -103,6 +103,7 @@
     {"key":"SAT0BC22344","vendor":"0bc2","product":"2344","name":"Seagate Portable","verified":true},
     {"key":"SAT1E91A0A1","vendor":"1e91","product":"a0a1","name":"OWC Mercury On-The-Go Pro","verified":true},
     {"key":"SAT0BC2331A","vendor":"0bc2","product":"331a","name":"Seagate Expansion Desk","verified":false},
-    {"key":"SAT0BC22038","vendor":"0bc2","product":"2038","name":"Seagate Expansion HDD","verified":false}
+    {"key":"SAT0BC22038","vendor":"0bc2","product":"2038","name":"Seagate Expansion HDD","verified":false},
+    {"key":"SAT152D2338","vendor":"152d","product":"2338","name":"USB SATA bridge","verified":false}
   ]
 }

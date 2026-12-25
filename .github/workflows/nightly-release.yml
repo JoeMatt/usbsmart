@@ -2,7 +2,7 @@ name: Nightly release
 
 # Every night: when main has commits that the latest version tag does not, raise the app
 # version in project.yml, tag it and start the "Release" workflow for that tag, which builds
-# the signed, notarized DRAFT release. Nothing happens on a night with no new commits, or
+# and publishes the signed, notarized release. Nothing happens on a night with no new commits, or
 # while the Build workflow has not passed for the newest commit.
 # The driver's own version in project.yml is left alone: raise it by hand when the driver changes.
 # Run it by hand to release now, or to raise the minor or major number instead of the patch.

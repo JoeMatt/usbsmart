@@ -50,13 +50,13 @@ The p12 must contain the Developer ID Application certificate and private key us
 
 A credentials_only=true run validates the Developer ID certificate, private key, secure timestamp and notarization authentication without building or uploading an app, DMG or release. RELEASE_IDENTITY selects the exact certificate fingerprint. Keep RELEASE_SIGNING_ENABLED=false during this check.
 
-After approval and profile setup, set repository variable RELEASE_SIGNING_ENABLED=true. Run the manual Release workflow with the exact version from project.yml. It creates verified DMG/ZIP/checksum artifacts and a DRAFT GitHub release, tied to the workflow commit. Signing credentials live in a temporary keychain and are removed by an always-run cleanup step. There is no automatic public release on tag push.
+After approval and profile setup, set repository variable RELEASE_SIGNING_ENABLED=true. The Release workflow runs for each version tag (the nightly workflow tags and starts it) or by hand with the exact version from project.yml. It creates verified DMG/ZIP/checksum artifacts and publishes the GitHub release, tied to the workflow commit. Signing credentials live in a temporary keychain and are removed by an always-run cleanup step.
 
-FINAL CHECK BEFORE PUBLISHING
+CLEAN-MAC CHECK
 
 Install the signed download on an Apple silicon Mac that is not registered for development. Leave SIP enabled and Full Security selected. Confirm Gatekeeper accepts it, activate and approve the driver, then reconnect the supported hardware. Test the report or mounted volumes as appropriate. This clean-Mac driver activation check has not been performed while approval is pending.
 
-Only after that check, publish the draft release and point the site's download link at its DMG. Upload only the versioned DMG, versioned ZIP and SHA256SUMS.txt. Never upload DerivedData, staging, provisioning profiles, certificates or keys.
+Releases publish automatically, so run this check after a driver change, and delete a bad release on GitHub to roll the download link and update feed back to the one before. The site and README link to /releases/latest and need no edit per release. Upload only the versioned DMG, versioned ZIP and SHA256SUMS.txt. Never upload DerivedData, staging, provisioning profiles, certificates or keys.
 
 PACKAGING PREVIEW
 

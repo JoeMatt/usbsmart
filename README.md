@@ -6,8 +6,8 @@
 [![License](https://img.shields.io/github/license/JoeMatt/usbsmart)](LICENSE)
 [![Discussions](https://img.shields.io/badge/GitHub-Discussions-57606a?logo=github)](https://github.com/JoeMatt/usbsmart/discussions)
 
-SMART data for SATA drives in USB docks on Apple silicon Macs, with no kernel extension and no
-change to the Mac's security settings.
+SMART data for SATA drives in USB docks on Apple silicon and Intel Macs, with no kernel
+extension and no change to the Mac's security settings.
 
 macOS gives user programs no way to send ATA commands to a disk behind a USB bridge, so
 `smartctl` fails there ("Operation not supported by device"), and the usual fix is a kext that
@@ -57,6 +57,18 @@ Seagate ST8000DM004.
 | Additional SAT bridges | See the compatibility list in Driver Setup |
 | UAS bridges | works on one: a Seagate Portable (`0bc2:2344`), run by Apple's `IOUSBMassStorageUASDriver`, read the same pages as the bulk-only bridges |
 | NVMe drives behind a JMicron JMS583 | built from a hardware report in [issue 1](https://github.com/JoeMatt/usbsmart/issues/1); not yet run with this driver. See NVMe drives below |
+
+### Intel Macs
+
+The app, the `usbsmart` command and the driver are universal (arm64 and x86_64), so the same
+download runs on both. The author has no Intel Mac. What is known about Intel:
+
+| What | Result |
+|---|---|
+| Every build | CI checks that all three binaries carry both slices and runs the Intel command's decoder tests under Rosetta |
+| Driver on an Intel Mac | one user report ([#21](https://github.com/JoeMatt/usbsmart/issues/21)): 2018 Mac mini (T2), macOS 15, SIP on. The driver activated and the app and command read SMART from three bridges (`1058:1078`, `4971:8014`, `0480:0900`) |
+| Restart with the driver active on that Mac | failed: the matched drives stayed missing until the driver was deactivated. Still open, see Limits |
+| Any other Intel Mac | not tested |
 
 ## How it works
 
@@ -171,7 +183,8 @@ Drag USBSmart into Applications. Open Driver Setup, activate the driver, then ap
 System Settings. Unplug supported drives before activating and plug them back in afterwards:
 the app checks, and asks before going ahead with one attached. Before deactivating it asks
 to unmount the volumes on those drives. The app requires
-macOS 14 or later and runs without a developer account or Xcode.
+macOS 14 or later on an Apple silicon or Intel Mac and runs without a developer account or
+Xcode. The download is one universal build for both.
 
 USBSmart checks for signed updates automatically. You can also choose **Check for Updates…**
 from the app menu.
@@ -489,5 +502,5 @@ USBSmart uses [DriveLink](https://github.com/JoeMatt/drivelink) to read drive he
 | Tool | What it does | Links |
 | --- | --- | --- |
 | **Drive Manager** | Every drive, the port and hub it is on, its volumes, speed and free space. Verified copies between drives. | [Project page](https://joemattiello.dev/DriveManager/) · [Source](https://github.com/JoeMatt/DriveManager) |
-| **USBSmart** | SMART health, temperature and wear for SATA drives in USB docks on Apple silicon. | [Project page](https://joemattiello.dev/usbsmart/) · [Source](https://github.com/JoeMatt/usbsmart) |
+| **USBSmart** | SMART health, temperature and wear for SATA drives in USB docks on Apple silicon and Intel Macs. | [Project page](https://joemattiello.dev/usbsmart/) · [Source](https://github.com/JoeMatt/usbsmart) |
 | **Drobo DriverKit** | DriverKit driver and dashboard for the Drobo 8D Thunderbolt array on Apple silicon. | [Project page](https://joemattiello.dev/drobo-driverkit/) · [Source](https://github.com/JoeMatt/drobo-driverkit) |

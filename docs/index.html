@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>USBSmart | SMART drive health on Mac</title>
 <link rel="canonical" href="https://joemattiello.dev/usbsmart/">
-<meta name="description" content="Check SMART health, temperature, and drive wear through a USB SATA dock on Apple silicon. A read-only macOS DriverKit utility.">
+<meta name="description" content="Check SMART health, temperature, and drive wear through a USB SATA dock on Apple silicon and Intel Macs. A read-only macOS DriverKit utility.">
 <meta name="robots" content="max-image-preview:large">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Joseph Mattiello">
 <meta property="og:url" content="https://joemattiello.dev/usbsmart/">
 <meta property="og:title" content="USBSmart | SMART drive health on Mac">
-<meta property="og:description" content="Check SMART health, temperature, and drive wear through a USB SATA dock on Apple silicon. A read-only macOS DriverKit utility.">
+<meta property="og:description" content="Check SMART health, temperature, and drive wear through a USB SATA dock on Apple silicon and Intel Macs. A read-only macOS DriverKit utility.">
 <meta property="og:image" content="https://joemattiello.dev/usbsmart/images/social-card.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
 <meta property="og:image:alt" content="USBSmart preview card with the app dashboard on macOS.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="USBSmart | SMART drive health on Mac">
-<meta name="twitter:description" content="Check SMART health, temperature, and drive wear through a USB SATA dock on Apple silicon. A read-only macOS DriverKit utility.">
+<meta name="twitter:description" content="Check SMART health, temperature, and drive wear through a USB SATA dock on Apple silicon and Intel Macs. A read-only macOS DriverKit utility.">
 <meta name="twitter:image" content="https://joemattiello.dev/usbsmart/images/social-card.jpg">
 <meta name="twitter:image:alt" content="USBSmart preview card with the app dashboard on macOS.">
 <script type="application/ld+json">
@@ -28,7 +28,7 @@
   "@type": "WebPage",
   "url": "https://joemattiello.dev/usbsmart/",
   "name": "USBSmart | SMART drive health on Mac",
-  "description": "Check SMART health, temperature, and drive wear through a USB SATA dock on Apple silicon. A read-only macOS DriverKit utility.",
+  "description": "Check SMART health, temperature, and drive wear through a USB SATA dock on Apple silicon and Intel Macs. A read-only macOS DriverKit utility.",
   "primaryImageOfPage": {
     "@type": "ImageObject",
     "contentUrl": "https://joemattiello.dev/usbsmart/images/four-drive-smart-report.webp",
@@ -478,7 +478,7 @@ SMART overall-health: <span class="p">PASSED</span>
         <div class="shell reveal" style="--d:.16s"><div class="core">
           <span class="state no"><i></i>Not supported</span>
           <h3>What it can't read</h3>
-          <p>NVMe SSDs (the stick-shaped kind) keep a different report. Intel Macs are out: the driver is built for Apple silicon only.</p>
+          <p>NVMe SSDs (the stick-shaped kind) keep a different report.</p>
         </div></div>
         <div class="shell wide reveal"><div class="core">
           <span class="state ok"><i></i>Security</span>
@@ -503,7 +503,7 @@ SMART overall-health: <span class="p">PASSED</span>
       <div class="shell reveal"><div class="core">
         <span class="state info"><i></i>What you need</span>
         <ul class="list" style="margin-top:1rem">
-          <li><span class="n">01</span><div><strong>An Apple silicon Mac</strong><span>Requires macOS 14 or later.</span></div></li>
+          <li><span class="n">01</span><div><strong>A Mac with macOS 14 or later</strong><span>Apple silicon or Intel, one download. On Intel it is reported working on one Mac, which lost its docked drives after a restart until the driver was turned off.</span></div></li>
           <li><span class="n">02</span><div><strong>A hard drive in a supported USB dock</strong><span>Driver Setup shows the tested docks and other candidates.</span></div></li>
           <li><span class="n">03</span><div><strong>The app in Applications</strong><span>Drag USBSmart into Applications and open it. Its driver is included.</span></div></li>
           <li><span class="n">04</span><div><strong>One approval in System Settings</strong><span>Activate the driver in the app, then approve USBSmart under Driver Extensions. Eject any mounted volumes before reconnecting the dock.</span></div></li>

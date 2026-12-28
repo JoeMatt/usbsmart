@@ -136,7 +136,8 @@ struct DriveScan {
     }
 
     /// Reads only the named disks, in the order given, so a caller can read one drive without
-    /// sending a command to any other. A name repeated (with or without /dev/) is read once. A
+    /// sending a command to any other. A disk named twice (with or without
+    /// /dev/, or by its name and its ID) is read once. A
     /// name that is not a whole disk the driver is attached to becomes an error row, so the
     /// document still has one row per name. As in `readConnected`, each disk is looked up again
     /// afterwards (a registry lookup, no drive I/O), so a drive removed during the read, or another
@@ -146,12 +147,14 @@ struct DriveScan {
     /// mean reading them, which is what naming disks avoids. `skipAsleep` works as in `readConnected`.
     static func read(named names: [String], skipAsleep: Bool = false) -> DriveScan {
         var seen = Set<String>()
+        var seenDisks = Set<UInt64>()
         let observed = names
             .map { $0.hasPrefix("/dev/") ? String($0.dropFirst(5)) : $0 }
             .filter { seen.insert($0).inserted }
-            .map { name -> (UInt64?, DriveReading) in
+            .compactMap { name -> (UInt64?, DriveReading)? in
                 do {
                     let disk = try SmartDisk.find(name, physicalOnly: true)
+                    guard seenDisks.insert(disk.registryID).inserted else { return nil }
                     if skipAsleep, disk.isAsleep {
                         return (disk.registryID, DriveReading(id: disk.bsdName, report: nil, error: nil, readAt: Date(), asleep: true))
                     }

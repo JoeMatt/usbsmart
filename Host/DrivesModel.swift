@@ -66,6 +66,8 @@ final class DrivesModel: ObservableObject {
     private let reader = DispatchQueue(label: "com.joemattiello.USBSmart.reader")
     private var session: DASession?
     private var pending: DispatchWorkItem?
+    private var mediaWatcher: MediaWatcher?
+    private var pendingUnnamedCheck: DispatchWorkItem?
     private var refreshAgain = false
     /// Whether the scan queued behind the current one must read sleeping drives too.
     private var refreshAgainWakes = false
@@ -103,6 +105,7 @@ final class DrivesModel: ObservableObject {
             }, context)
             DASessionSetDispatchQueue(session, .main)
         }
+        mediaWatcher = MediaWatcher { [weak self] in self?.scheduleUnnamedCheck() }
         // Disk Arbitration replays existing disks on registration. Coalesce that replay with
         // startup so the first scan doesn't immediately become its own comparison baseline.
         scheduleRefresh()
@@ -112,6 +115,7 @@ final class DrivesModel: ObservableObject {
     deinit {
         scanTimer?.invalidate()
         pending?.cancel()
+        pendingUnnamedCheck?.cancel()
         if let session { DASessionSetDispatchQueue(session, nil) }
     }
 
@@ -139,6 +143,23 @@ final class DrivesModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in self?.refresh() }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+    }
+
+    /// Disk Arbitration never announces a disk without a BSD name, so look for one that came or went
+    /// whenever the registry's media change. The wait lets an ordinary disk get its name first. Only
+    /// a difference from what is listed starts a scan; the check itself is a registry read.
+    private func scheduleUnnamedCheck() {
+        pendingUnnamedCheck?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // A scan under way may predate the change; look again once it is done.
+            guard !self.isReading else { return self.scheduleUnnamedCheck() }
+            let present = Set(SmartDisk.all().filter(\.isUnnamed).map(\.bsdName))
+            let listed = Set(self.drives.map(\.id).filter { $0.hasPrefix("0x") })
+            if present != listed { self.refresh() }
+        }
+        pendingUnnamedCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
     /// Set by `RemoteCoordinator`: asks every connected Mac to scan again.

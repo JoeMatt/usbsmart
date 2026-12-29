@@ -154,7 +154,11 @@ enum DriverError: Error, CustomStringConvertible {
 
 /// A disk the driver is attached to.
 final class SmartDisk {
+    /// The disk's BSD name, or for a disk macOS gave none, the driver's registry ID ("0x100036c34").
+    /// `find` takes either.
     let bsdName: String
+    /// True when macOS gave the disk no BSD name.
+    var isUnnamed: Bool { bsdName.hasPrefix("0x") }
     let service: io_service_t
     /// Which drive behind the bridge to read (USBSmartSlot in the driver): .host for the disk the
     /// Mac sees, or one member of a two-bay ASMedia ASM1352R. Only reads may name a member.
@@ -183,14 +187,27 @@ final class SmartDisk {
         return id
     }
 
-    /// Walks up from the disk's IOMedia to the driver's service.
+    /// Finds a disk by BSD name. A name starting with 0x is the driver's registry ID, for a disk
+    /// without a BSD name.
     static func find(_ name: String, physicalOnly: Bool = false) throws -> SmartDisk {
         let bsdName = name.hasPrefix("/dev/") ? String(name.dropFirst(5)) : name
+        if bsdName.lowercased().hasPrefix("0x") {
+            guard let id = UInt64(bsdName.dropFirst(2), radix: 16),
+                  let disk = all().first(where: { $0.registryID == id }) else {
+                throw DriverError.noSuchDisk(bsdName)
+            }
+            return disk
+        }
         guard let matching = IOBSDNameMatching(kIOMainPortDefault, 0, bsdName) else {
             throw DriverError.noSuchDisk(bsdName)
         }
         let media = IOServiceGetMatchingService(kIOMainPortDefault, matching)
         guard media != 0 else { throw DriverError.noSuchDisk(bsdName) }
+        return try disk(on: media, bsdName: bsdName, physicalOnly: physicalOnly)
+    }
+
+    /// Walks up from the disk's IOMedia, whose reference it takes over, to the driver's service.
+    private static func disk(on media: io_service_t, bsdName: String?, physicalOnly: Bool) throws -> SmartDisk {
         let mediaBytes = (property(media, "Size") as? NSNumber)?.uint64Value
 
         var entry = media
@@ -198,7 +215,9 @@ final class SmartDisk {
         while true {
             let className = IOObjectCopyClass(entry)?.takeRetainedValue() as String? ?? "?"
             if isDriver(entry) {
-                return SmartDisk(bsdName: bsdName, service: entry, mediaBytes: mediaBytes)
+                var id: UInt64 = 0
+                IORegistryEntryGetRegistryEntryID(entry, &id)
+                return SmartDisk(bsdName: bsdName ?? "0x" + String(id, radix: 16), service: entry, mediaBytes: mediaBytes)
             }
             if className.contains("SCSI") || className.contains("USB") {
                 classes.append(className)
@@ -211,30 +230,37 @@ final class SmartDisk {
             // passes through other media before reaching the actual disk's driver.
             if physicalOnly, IOObjectConformsTo(parent, "IOMedia") != 0 {
                 IOObjectRelease(parent)
-                throw DriverError.notAttached(bsdName, "a logical media layer")
+                throw DriverError.notAttached(bsdName ?? "disk", "a logical media layer")
             }
             entry = parent
         }
         let stack = classes.isEmpty ? "not a SCSI or USB disk" : "its driver stack is " + classes.prefix(4).joined(separator: " ← ")
-        throw DriverError.notAttached(bsdName, stack)
+        throw DriverError.notAttached(bsdName ?? "disk", stack)
     }
 
-    /// Every whole disk the driver is attached to.
+    /// Every whole disk the driver is attached to: those with a BSD name, then those without. The
+    /// driver sits below the disk's media, so it can read a disk macOS never gave a /dev node.
+    /// This starts from the media because the driver's own service is not registered, and matching
+    /// only returns registered services.
     static func all() -> [SmartDisk] {
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOMedia"), &iterator) == KERN_SUCCESS else {
             return []
         }
         defer { IOObjectRelease(iterator) }
-        var names: [String] = []
+        var named: [SmartDisk] = []
+        var unnamed: [SmartDisk] = []
         while case let media = IOIteratorNext(iterator), media != 0 {
-            defer { IOObjectRelease(media) }
-            guard let whole = property(media, "Whole") as? Bool, whole,
-                  let name = property(media, "BSD Name") as? String else { continue }
-            names.append(name)
+            guard let whole = property(media, "Whole") as? Bool, whole else {
+                IOObjectRelease(media)
+                continue
+            }
+            let name = property(media, "BSD Name") as? String
+            guard let disk = try? disk(on: media, bsdName: name, physicalOnly: true) else { continue }
+            if name == nil { unnamed.append(disk) } else { named.append(disk) }
         }
-        return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-            .compactMap { try? find($0, physicalOnly: true) }
+        return named.sorted { $0.bsdName.localizedStandardCompare($1.bsdName) == .orderedAscending }
+            + unnamed.sorted { $0.registryID < $1.registryID }
     }
 
     /// macOS's power state for the disk, from IOPowerManagement on the driver's service. A registry

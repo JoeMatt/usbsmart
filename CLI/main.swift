@@ -51,8 +51,7 @@ let usage = """
                                        pair with another Mac so the USBSmart app there can
                                        show this Mac's drives; `usbsmart remote` lists the forms
 
-    <disk> is a BSD name such as disk9 or /dev/disk9. A disk macOS gave no name is listed with
-    an ID such as 0x100036c34 instead; use that. The ID changes when the disk is reconnected.
+    <disk> is a BSD name such as disk9 or /dev/disk9.
 
     An NVMe drive behind a JMicron JMS583 bridge gets its own report (identity and the NVMe
     health log). For it, only --raw, --save, --decode, --debug, --json and --metrics apply.

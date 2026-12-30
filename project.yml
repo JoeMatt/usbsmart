@@ -17,8 +17,8 @@ settings:
   base:
     DEVELOPMENT_TEAM: S32Z3HMYVQ
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.7.12"
-    CURRENT_PROJECT_VERSION: "24"
+    MARKETING_VERSION: "0.7.13"
+    CURRENT_PROJECT_VERSION: "25"
 targets:
   USBSmartHost:
     type: application

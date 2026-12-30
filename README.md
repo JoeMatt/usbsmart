@@ -368,9 +368,6 @@ usbsmart disk9 --members          the drives inside a two-bay ASMedia ASM1352R e
 usbsmart disk9 --member 2         read one of those drives (any report option above)
 ```
 
-A disk that macOS gave no `diskN` name is listed last, with an ID such as `0x100036c34`. Use the
-ID in place of the name (`usbsmart 0x100036c34`). It changes when the disk is reconnected.
-
 ### Two-bay enclosures (ASM1352R)
 
 Two-bay RAID enclosures built on the ASMedia ASM1352R show the Mac one combined disk, and the

@@ -125,4 +125,5 @@ let bridgeCatalog: [BridgeDefinition] = [
     BridgeDefinition(name: "Seagate Expansion SW", vendor: 0x0bc2, product: 0x203b, verified: false),
     BridgeDefinition(name: "WD Elements 25A3", vendor: 0x1058, product: 0x25a3, verified: false),
     BridgeDefinition(name: "WD My Book 25ED", vendor: 0x1058, product: 0x25ed, verified: false),
+    BridgeDefinition(name: "TerraMaster TDAS", vendor: 0x174c, product: 0x1356, verified: false),
 ]
